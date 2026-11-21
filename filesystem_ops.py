@@ -423,16 +423,62 @@ def register_filesystem_operations(registry):
                     target_path, err = _resolve_and_validate(path, workspace_dir, resolver)
                     if err:
                         return {"status": "error", "error": err}
-                    if not os.path.isfile(target_path):
-                        return {"status": "error", "error": f"File not found: '{path}'"}
 
-                    matching_lines = []
-                    with open(target_path, 'r', encoding='utf-8') as f:
-                        for i, line in enumerate(f, 1):
+                    def text_of(file_path):
+                        # Through staging, like read: a search finds the
+                        # pending version, not the stale one on disk.
+                        if stage is not None:
+                            try:
+                                staged = stage.read_effective(file_path)
+                            except Exception:
+                                staged = None
+                            if staged is not None:
+                                return staged if isinstance(staged, str) else staged.decode("utf-8", "replace")
+                        with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
+                            return f.read()
+
+                    if os.path.isfile(target_path):
+                        files = [target_path]
+                    elif os.path.isdir(target_path):
+                        # A folder is searched whole: an agent asked "where is
+                        # X" should not have to guess the file first (2026-11-20:
+                        # a worker's every grep on a project folder failed).
+                        skip = {".git", "node_modules", "__pycache__", ".venv", "venv", ".aether",
+                                "dist", "build", ".pytest_cache"}
+                        files = []
+                        for root, dirs, names in os.walk(target_path):
+                            dirs[:] = sorted(d for d in dirs if d not in skip)
+                            for name in sorted(names):
+                                full = os.path.join(root, name)
+                                try:
+                                    if os.path.getsize(full) <= 2_000_000:
+                                        files.append(full)
+                                except OSError:
+                                    pass
+                    else:
+                        return {"status": "error", "error": f"Not found: '{path}' (resolved to {target_path})"}
+
+                    most = int(args.get("max_matches") or 200)
+                    matching_lines, searched = [], 0
+                    for file_path in files:
+                        try:
+                            text = text_of(file_path)
+                        except (OSError, UnicodeDecodeError):
+                            continue
+                        if "\x00" in text[:1024]:
+                            continue                      # binary
+                        searched += 1
+                        for i, line in enumerate(text.splitlines(), 1):
                             if pattern in line:
-                                matching_lines.append(f"L{i}: {line.strip()}")
-                                
-                    return {"status": "success", "data": matching_lines, "message": f"Found {len(matching_lines)} matches"}
+                                where = os.path.relpath(file_path, target_path) if len(files) > 1 or file_path != target_path else ""
+                                matching_lines.append((f"{where}:" if where and where != "." else "") + f"L{i}: {line.strip()[:300]}")
+                                if len(matching_lines) >= most:
+                                    break
+                        if len(matching_lines) >= most:
+                            break
+                    cut = " (stopped at %d; narrow the path or pattern)" % most if len(matching_lines) >= most else ""
+                    return {"status": "success", "data": matching_lines,
+                            "message": f"Found {len(matching_lines)} matches in {searched} file(s){cut}"}
 
                 return {"status": "error", "error": f"Unknown action: {action}"}
                 
@@ -480,8 +526,9 @@ def register_filesystem_operations(registry):
         "grep": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "The path of the file to search in, relative to workspace."},
-                "pattern": {"type": "string", "description": "The text pattern to search for."}
+                "path": {"type": "string", "description": "A file, or a folder to search every file under it."},
+                "pattern": {"type": "string", "description": "The text to search for (plain text, not a regex)."},
+                "max_matches": {"type": "integer", "description": "Stop after this many matching lines (default 200)."}
             },
             "required": ["path", "pattern"]
         }
@@ -492,7 +539,7 @@ def register_filesystem_operations(registry):
         ("read", "Reads a file. Returns the whole thing by default; pass offset and limit to read a large one in line-sized parts, and the result tells you the next offset."),
         ("write", "Writes content to a specified file, either inline or from a payload key."),
         ("copy", "Copies a file from one path to another, creating parent directories."),
-        ("grep", "Searches for a pattern within a file and returns matching lines.")
+        ("grep", "Searches a file, or every file under a folder, for a text and returns the matching lines with their file and line number.")
     ]
 
     for op_name, desc in filesystem_ops:
