@@ -222,3 +222,6 @@ aether_ops.py
 
 # Browser/session state
 auth/
+
+# Lab cards hold human notes; IAC is public (DNetLab/DOT_DNETLAB.md rule 5)
+.dnetlab/
