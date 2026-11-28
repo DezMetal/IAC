@@ -169,6 +169,31 @@ give anything that can act on the machine a key or PIN before it listens on
 
 ---
 
+## Tools and data a Dash can show
+
+A Cell App may list the tools and data sources it offers, so a Dash can draw
+tiles and rows without being edited for each app. Both blocks are optional and
+each names a command that is a service.
+
+```jsonc
+"tools": {"command": "serve", "status": "/api/tools/status",
+          "list": [{"id": "labels", "title": "Label maker",
+                    "page": "/tools/labels", "blurb": "Print shelf labels."}]},
+"data":  {"command": "serve", "status": "/api/data/status",
+          "sync": "/api/data/sync", "drop": "/api/data/drop"}
+```
+
+Each `tools.list` entry needs an `id` (lowercase, unique, up to 41
+characters), a `title` and a `page` starting with `/`; `blurb` is optional.
+`tools.status` is optional: a GET that returns
+`{id: {applies, badge, ok, next, detail}}`, with `record` optional.
+`data.status` is required; `sync` and `drop` are optional. Every path starts
+with `/`. `Manifest.tool_urls()` gives each tool's absolute URL when the
+command declares a port, and `None` otherwise. Mistakes appear in
+`problems()`.
+
+---
+
 ## An optional web GUI
 
 A Cell App may declare one:

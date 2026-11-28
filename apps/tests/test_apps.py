@@ -146,6 +146,48 @@ def test_manifest():
         shutil.rmtree(bad, ignore_errors=True)
 
 
+def test_tools_and_data():
+    print("\ntools and data blocks")
+    tools = {"command": "serve", "status": "/api/s",
+             "list": [{"id": "labels", "title": "Labels", "page": "/labels"},
+                      {"id": "b-2", "title": "B", "page": "/b", "blurb": "x"}]}
+    data = {"command": "serve", "status": "/d", "sync": "/ds", "drop": "/dd"}
+    good = Manifest({**GOOD, "tools": tools, "data": data})
+    ok("a valid tools+data manifest has no problems", not good.problems(),
+       str(good.problems()))
+    ok("tools and data are in to_dict",
+       good.to_dict()["tools"]["list"][0]["id"] == "labels"
+       and good.to_dict()["data"]["sync"] == "/ds")
+    ok("absent blocks are None", Manifest(GOOD).tools is None
+       and Manifest(GOOD).data_sources is None)
+
+    def bad(expected, **blocks):
+        text = " ".join(Manifest({**GOOD, **blocks}).problems())
+        ok("rejects %s" % expected, expected in text, text[:110])
+
+    bad("which this app does not have", tools={**tools, "command": "nope"})
+    bad("not a service", tools={**tools, "command": "once"})
+    bad("lowercase letters", tools={**tools, "list": [
+        {"id": "Bad Id", "title": "T", "page": "/p"}]})
+    bad("repeats the id", tools={**tools, "list": [
+        {"id": "a", "title": "T", "page": "/p"},
+        {"id": "a", "title": "U", "page": "/q"}]})
+    bad("page 'nolead'", tools={**tools, "list": [
+        {"id": "a", "title": "T", "page": "nolead"}]})
+    bad("needs a 'status'", data={"command": "serve"})
+    bad("must be a path", data={**data, "drop": "drop"})
+
+    urls = good.tool_urls()
+    ok("tool_urls with a port",
+       urls == {"labels": "http://127.0.0.1:9999/labels",
+                "b-2": "http://127.0.0.1:9999/b"}, str(urls))
+    spec = {**GOOD, "commands": {"serve": {"run": "demo.s:main",
+                                           "service": True}},
+            "tools": tools}
+    ok("tool_urls without a port",
+       Manifest(spec).tool_urls() == {"labels": None, "b-2": None})
+
+
 def test_registry():
     print("\nregistry")
     root, _ = _tree()
@@ -621,6 +663,7 @@ def test_lab_root():
 def main():
     print("IAC Launcher tests")
     test_manifest()
+    test_tools_and_data()
     test_registry()
     test_bundles()
     test_bundle_safety()

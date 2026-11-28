@@ -34,12 +34,13 @@ MANIFEST_NAME = "cellapp.json"
 SPEC_VERSION = "1.0"
 
 _NAME_OK = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
+_TOOL_ID_OK = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 
 #: Keys IAC understands. Anything else is carried and reported.
 _KNOWN = {
     "cellapp", "name", "title", "summary", "version", "domain", "register",
     "commands", "requires", "config", "compute", "homepage", "author",
-    "icon", "tags", "ui",
+    "icon", "tags", "ui", "tools", "data",
 }
 
 #: Hardware or environment an app can ask for, and who can answer.
@@ -151,6 +152,47 @@ class Manifest:
         return "http://127.0.0.1:%s%s" % (port, route)
 
     @property
+    def tools(self):
+        """The tools this app offers a Dash, as declared, or None.
+
+        `{"command": "serve", "status": "/path", "list": [{"id", "title",
+        "page", "blurb"}]}`. A Dash reads this to draw tiles, so it needs no
+        edit per app.
+        """
+        block = self.data.get("tools")
+        if not isinstance(block, dict):
+            return None
+        items = block.get("list")
+        return {"command": block.get("command"),
+                "status": block.get("status"),
+                "list": ([dict(i) for i in items if isinstance(i, dict)]
+                         if isinstance(items, list) else [])}
+
+    @property
+    def data_sources(self):
+        """The `data` block: where a Dash reads this app's data status, or None."""
+        block = self.data.get("data")
+        if not isinstance(block, dict):
+            return None
+        return {"command": block.get("command"), "status": block.get("status"),
+                "sync": block.get("sync"), "drop": block.get("drop")}
+
+    def tool_urls(self):
+        """{tool id: absolute page URL, or None when the command has no port}."""
+        block = self.tools
+        if not block:
+            return {}
+        spec = self.commands.get(block["command"])
+        port = spec.get("port") if isinstance(spec, dict) else None
+        out = {}
+        for item in block["list"]:
+            page = str(item.get("page") or "")
+            out[str(item.get("id"))] = ("http://127.0.0.1:%s%s" % (port, page)
+                                        if port and page.startswith("/")
+                                        else None)
+        return out
+
+    @property
     def config_path(self):
         name = self.data.get("config")
         if not name or not self.root:
@@ -245,6 +287,9 @@ class Manifest:
                           % (self.ui["command"],
                              ", ".join(sorted(self.commands)) or "none"))
 
+        issues.extend(self._tools_problems())
+        issues.extend(self._data_problems())
+
         mode = self.compute_mode
         if mode and mode not in ("home", "local", "prefer-local"):
             issues.append("compute mode %r must be home, local or "
@@ -256,6 +301,80 @@ class Manifest:
                           "(run the app's setup, or remove the key)"
                           % os.path.basename(self.config_path))
         return issues
+
+    def _service_problem(self, key, command):
+        if command not in self.commands:
+            return ("'%s' names the command %r, which this app does not have. "
+                    "It has: %s" % (key, command,
+                                    ", ".join(sorted(self.commands)) or "none"))
+        if command not in self.services():
+            return ("'%s' names the command %r, which is not a service; mark "
+                    "it \"service\": true" % (key, command))
+        return None
+
+    def _tools_problems(self):
+        raw = self.data.get("tools")
+        if raw is None:
+            return []
+        if not isinstance(raw, dict):
+            return ["'tools' must be an object, e.g. {\"command\": \"serve\", "
+                    "\"list\": [{\"id\": \"x\", \"title\": \"X\", "
+                    "\"page\": \"/x\"}]}"]
+        out = []
+        problem = self._service_problem("tools", raw.get("command"))
+        if problem:
+            out.append(problem)
+        status = raw.get("status")
+        if status is not None and not (isinstance(status, str)
+                                       and status.startswith("/")):
+            out.append("'tools' status %r must be a path starting with \"/\""
+                       % (status,))
+        items = raw.get("list")
+        if not isinstance(items, list):
+            out.append("'tools' list must be a list of objects")
+            return out
+        seen = set()
+        for i, item in enumerate(items):
+            if not isinstance(item, dict):
+                out.append("'tools' list entry %d must be an object" % i)
+                continue
+            tid = item.get("id")
+            if not isinstance(tid, str) or not _TOOL_ID_OK.match(tid):
+                out.append("'tools' list entry %d has id %r; it must be "
+                           "lowercase letters, digits, hyphen or underscore, "
+                           "starting with a letter" % (i, tid))
+            elif tid in seen:
+                out.append("'tools' list repeats the id %r" % tid)
+            else:
+                seen.add(tid)
+            if not isinstance(item.get("title"), str) or not item["title"]:
+                out.append("'tools' list entry %d needs a 'title'" % i)
+            page = item.get("page")
+            if not isinstance(page, str) or not page.startswith("/"):
+                out.append("'tools' list entry %d page %r must be a path "
+                           "starting with \"/\"" % (i, page))
+        return out
+
+    def _data_problems(self):
+        raw = self.data.get("data")
+        if raw is None:
+            return []
+        if not isinstance(raw, dict):
+            return ["'data' must be an object, e.g. {\"command\": \"serve\", "
+                    "\"status\": \"/api/data\"}"]
+        out = []
+        problem = self._service_problem("data", raw.get("command"))
+        if problem:
+            out.append(problem)
+        if not raw.get("status"):
+            out.append("'data' needs a 'status' path")
+        for key in ("status", "sync", "drop"):
+            value = raw.get(key)
+            if value is not None and not (isinstance(value, str)
+                                          and value.startswith("/")):
+                out.append("'data' %s %r must be a path starting with \"/\""
+                           % (key, value))
+        return out
 
     @property
     def valid(self):
@@ -286,6 +405,8 @@ class Manifest:
                          "python": self.requires.get("python")},
             "compute": self.compute_mode,
             "ui": self.ui, "ui_url": self.ui_url(),
+            "tools": self.tools, "tool_urls": self.tool_urls(),
+            "data": self.data_sources,
             "root": self.root, "path": self.path,
             "valid": self.valid, "problems": self.problems(),
             "unknown_keys": self.unknown_keys(),
