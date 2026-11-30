@@ -194,6 +194,14 @@ command declares a port, and `None` otherwise. Mistakes appear in
 
 ---
 
+## Data that belongs to the machine
+
+An app that keeps records on the computer it runs on (exports people kept, decisions they made) lists
+those folders as `"local": ["data", "cache"]` in its manifest. A bundle carries them for a first
+install; an update (`apps.import` with overwrite) never overwrites a file already there, and only adds
+new ones, so updating an app can never replace what people made on that machine. The import reports
+`kept_local`. Added 2026-11-30, after a Kiosk update on a store's laptop would have done exactly that.
+
 ## An optional web GUI
 
 A Cell App may declare one:

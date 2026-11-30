@@ -40,7 +40,7 @@ _TOOL_ID_OK = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 _KNOWN = {
     "cellapp", "name", "title", "summary", "version", "domain", "register",
     "commands", "requires", "config", "compute", "homepage", "author",
-    "icon", "tags", "ui", "tools", "data",
+    "icon", "tags", "ui", "tools", "data", "local",
 }
 
 #: Hardware or environment an app can ask for, and who can answer.
@@ -167,6 +167,16 @@ class Manifest:
                 "status": block.get("status"),
                 "list": ([dict(i) for i in items if isinstance(i, dict)]
                          if isinstance(items, list) else [])}
+
+    @property
+    def local(self):
+        """Folders (relative to the app) that hold this machine's own data: the
+        `local` list. A bundle carries them for a first install; an update never
+        overwrites a file already there (it only adds new ones)."""
+        value = self.data.get("local")
+        if not isinstance(value, list):
+            return []
+        return [str(p).strip("/\\") for p in value if str(p).strip("/\\") and ".." not in str(p)]
 
     @property
     def data_sources(self):
@@ -406,7 +416,7 @@ class Manifest:
             "compute": self.compute_mode,
             "ui": self.ui, "ui_url": self.ui_url(),
             "tools": self.tools, "tool_urls": self.tool_urls(),
-            "data": self.data_sources,
+            "data": self.data_sources, "local": self.local,
             "root": self.root, "path": self.path,
             "valid": self.valid, "problems": self.problems(),
             "unknown_keys": self.unknown_keys(),

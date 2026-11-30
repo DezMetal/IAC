@@ -205,12 +205,21 @@ def import_bundle(path, destination, overwrite=False):
                          "bundles do not carry one." % target)
 
     os.makedirs(destination, exist_ok=True)
+    # The app's own data on this machine (the manifest's `local` folders) is
+    # never overwritten by an update: a file already there stays as it is; a
+    # new one is added. Without this, updating an app replaced the records
+    # people had made on this machine with the exporting machine's copy.
+    local = [name + "/" + p.replace("\\", "/") + "/" for p in info["manifest"].get("local") or []]
+    kept = 0
     with tarfile.open(path, "r:gz") as tar:
         members = list(_safe_members(tar, destination))
         refused = len(tar.getmembers()) - len(members)
         # The bundle's top-level directory is the app name, so extracting
         # into `destination` produces `destination/<name>`.
         for member in members:
+            if any(member.name.startswith(p) for p in local) and                     os.path.lexists(os.path.join(destination, *member.name.split("/"))):
+                kept += 1
+                continue
             tar.extract(member, destination)
 
     manifest_path = os.path.join(target, MANIFEST_NAME)
@@ -221,7 +230,7 @@ def import_bundle(path, destination, overwrite=False):
 
     return {"app": manifest.name, "path": target,
             "version": manifest.version,
-            "refused_members": refused,
+            "refused_members": refused, "kept_local": kept,
             "problems": manifest.problems(),
             "next": ("Nothing is configured yet: bundles do not carry configs "
                      "or models. Run `apps.check %s` to see what this host is "

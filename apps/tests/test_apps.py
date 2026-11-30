@@ -20,6 +20,7 @@ import json
 import ast
 import os
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -287,6 +288,55 @@ def test_bundles():
     finally:
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(out, ignore_errors=True)
+
+
+def test_local_data_survives_an_update():
+    """2026-11-30: updating Kiosk on a store's computer replaced (or, with its
+    read-only kept exports, failed on) the records made on that computer. An
+    app's `local` folders travel on a first install and are never overwritten."""
+    print("\nlocal data survives an update")
+    src = tempfile.mkdtemp(prefix="apps-src-")
+    out = tempfile.mkdtemp(prefix="apps-out-")
+    into = tempfile.mkdtemp(prefix="apps-in-")
+    try:
+        app = os.path.join(src, "store-app")
+        os.makedirs(os.path.join(app, "data"))
+        with open(os.path.join(app, MANIFEST_NAME), "w", encoding="utf-8") as f:
+            json.dump({"cellapp": "1.0", "name": "store-app", "version": "1",
+                       "commands": {"serve": {"run": "code:main"}}, "local": ["data"]}, f)
+        with open(os.path.join(app, "code.py"), "w", encoding="utf-8") as f:
+            f.write("V = 1\n")
+        with open(os.path.join(app, "data", "record.txt"), "w", encoding="utf-8") as f:
+            f.write("from the lab\n")
+        manifest = load(os.path.join(app, MANIFEST_NAME))
+        ok("the manifest reads `local`", manifest.local == ["data"])
+        first = export_app(manifest, os.path.join(out, "v1.cellapp"))
+        import_bundle(first["path"], into)
+        rec = os.path.join(into, "store-app", "data", "record.txt")
+        ok("a first install carries the local data", os.path.isfile(rec))
+
+        with open(rec, "w", encoding="utf-8") as f:           # made on the store's computer
+            f.write("made here\n")
+        os.chmod(rec, stat.S_IREAD)                           # kept read-only, as kept exports are
+        with open(os.path.join(app, "code.py"), "w", encoding="utf-8") as f:
+            f.write("V = 2\n")
+        with open(os.path.join(app, "data", "new_seed.txt"), "w", encoding="utf-8") as f:
+            f.write("new\n")
+        second = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "v2.cellapp"))
+        landed = import_bundle(second["path"], into, overwrite=True)
+        with open(rec, encoding="utf-8") as f:
+            ok("an update never overwrites a record made here", f.read() == "made here\n")
+        with open(os.path.join(into, "store-app", "code.py"), encoding="utf-8") as f:
+            ok("the code is updated", f.read() == "V = 2\n")
+        ok("a new local file is still added",
+           os.path.isfile(os.path.join(into, "store-app", "data", "new_seed.txt")))
+        ok("the import says how many it kept", landed["kept_local"] == 1)
+    finally:
+        for d in (src, out, into):
+            for dirpath, _, files in os.walk(d):
+                for n in files:
+                    os.chmod(os.path.join(dirpath, n), stat.S_IWRITE | stat.S_IREAD)
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def test_bundle_safety():
@@ -666,6 +716,7 @@ def main():
     test_tools_and_data()
     test_registry()
     test_bundles()
+    test_local_data_survives_an_update()
     test_bundle_safety()
     test_runner()
     test_service_survives_tree_kill()
