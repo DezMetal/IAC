@@ -50,6 +50,11 @@ SUFFIX = ".cellapp"
 _EXCLUDE_DIRS = {
     "__pycache__", ".git", ".pytest_cache", "node_modules", "venv", ".venv",
     "site-packages", "dist", "build", "models", "logs", "recordings",
+    # The exporting machine's own working state, never the app's: a
+    # `.dnetlab` card is the lab's notes about the folder, and editor and
+    # agent settings are one person's (2026-12-02: a store's Kiosk bundle
+    # carried the lab's card and log about that store).
+    ".dnetlab", ".claude", ".vscode", ".idea",
 }
 _EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".log", ".wav", ".mp3", ".bak", ".tmp",
                      ".onnx", ".gguf", ".pt", ".bin", ".safetensors")
@@ -232,6 +237,14 @@ def import_bundle(path, destination, overwrite=False):
             "version": manifest.version,
             "refused_members": refused, "kept_local": kept,
             "problems": manifest.problems(),
-            "next": ("Nothing is configured yet: bundles do not carry configs "
-                     "or models. Run `apps.check %s` to see what this host is "
-                     "missing." % manifest.name)}
+            "includes_config": bool((info.get("meta") or {}).get("includes_config")),
+            # Say what really came: a bundle exported with --include-config
+            # carried its shared settings, and "nothing is configured" was
+            # then wrong (2026-12-02, the first store install).
+            "next": (("Its shared settings came with it; this machine's own "
+                      "(config.local.json: PINs, sign-ins, ports) never travel. "
+                      if (info.get("meta") or {}).get("includes_config") else
+                      "Nothing is configured yet: this bundle carries no config "
+                      "or models. ")
+                     + "Run `apps.check %s` to see what this host is missing."
+                     % manifest.name)}

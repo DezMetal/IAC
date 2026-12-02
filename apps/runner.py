@@ -137,6 +137,26 @@ def _alive(pid):
         return False
 
 
+def configured_port(manifest, spec):
+    """The port a service will really use: this machine's config.local.json,
+    then the app's config, then the manifest's declared port (the Cell App
+    convention, README "Where a service listens"). The run record and its message said the
+    manifest's port even when this machine had moved it (2026-12-02)."""
+    port = spec.get("port")
+    cfg = manifest.config_path
+    if cfg:
+        local = os.path.join(os.path.dirname(cfg), "config.local.json")
+        for path in (cfg, local):
+            try:
+                with open(path, "r", encoding="utf-8") as handle:
+                    value = (json.load(handle) or {}).get("port")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if value:
+                port = value
+    return port
+
+
 class Runner:
     """Starts and stops app commands, and remembers which are up."""
 
@@ -236,7 +256,7 @@ class Runner:
         record = {"app": manifest.name, "command": command,
                   "pid": process.pid, "started_at": time.time(),
                   "service": bool(spec.get("service")),
-                  "port": spec.get("port"), "log": log_path,
+                  "port": configured_port(manifest, spec), "log": log_path,
                   "argv": argv[2:], "root": manifest.root}
         state[key] = record
         self._write(state)

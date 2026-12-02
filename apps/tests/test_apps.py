@@ -331,6 +331,28 @@ def test_local_data_survives_an_update():
         ok("a new local file is still added",
            os.path.isfile(os.path.join(into, "store-app", "data", "new_seed.txt")))
         ok("the import says how many it kept", landed["kept_local"] == 1)
+        ok("an import without a config says nothing is configured",
+           landed["includes_config"] is False and landed["next"].startswith("Nothing is configured yet"))
+        with open(os.path.join(app, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"port": 9001}, f)
+        with open(os.path.join(app, "config.local.json"), "w", encoding="utf-8") as f:
+            json.dump({"port": 9002, "pin": "1234"}, f)
+        third = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "v3.cellapp"),
+                           include_config=True)
+        said = import_bundle(third["path"], into, overwrite=True)
+        ok("an import that carried its settings says so (2026-12-02)",
+           said["includes_config"] is True and said["next"].startswith("Its shared settings came with it"))
+        ok("this machine's settings never travel, even with the config",
+           not os.path.exists(os.path.join(into, "store-app", "config.local.json")))
+        for folder in (".dnetlab", ".claude"):
+            os.makedirs(os.path.join(app, folder), exist_ok=True)
+            with open(os.path.join(app, folder, "notes.md"), "w", encoding="utf-8") as f:
+                f.write("the lab's own notes\n")
+        fourth = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "v4.cellapp"))
+        with tarfile.open(fourth["path"], "r:gz") as tar:
+            names = tar.getnames()
+        ok("the lab's .dnetlab card and editor settings never travel",
+           not [n for n in names if "/.dnetlab/" in n or "/.claude/" in n])
     finally:
         for d in (src, out, into):
             for dirpath, _, files in os.walk(d):
@@ -688,6 +710,29 @@ def test_app_domains():
         shutil.rmtree(root, ignore_errors=True)
 
 
+def test_configured_port():
+    """2026-12-02: a store moved Kiosk to 8775 in its config.local.json; the run
+    record and its message still said the manifest's 8765."""
+    print("\nthe port a service really uses")
+    from IAC.apps.runner import configured_port
+    d = tempfile.mkdtemp(prefix="apps-port-")
+    try:
+        with open(os.path.join(d, MANIFEST_NAME), "w", encoding="utf-8") as f:
+            json.dump({"cellapp": "1.0", "name": "porty", "config": "config.json",
+                       "commands": {"serve": {"run": "x:main", "service": True, "port": 8765}}}, f)
+        m = load(os.path.join(d, MANIFEST_NAME))
+        spec = {"port": 8765}
+        ok("the manifest's port when nothing says otherwise", configured_port(m, spec) == 8765)
+        with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"port": 8770}, f)
+        ok("the app's config over the manifest", configured_port(m, spec) == 8770)
+        with open(os.path.join(d, "config.local.json"), "w", encoding="utf-8") as f:
+            json.dump({"port": 8775}, f)
+        ok("this machine's config.local.json over both", configured_port(m, spec) == 8775)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_lab_root():
     """A vendored IAC (Aether/IAC) must find the LAB, not its host."""
     from IAC.apps.registry import find_lab_root
@@ -723,6 +768,7 @@ def main():
     test_ui_and_scaffold()
     test_app_domains()
     test_console()
+    test_configured_port()
     test_lab_root()
 
     print("\n%d passed, %d failed, %d skipped"
