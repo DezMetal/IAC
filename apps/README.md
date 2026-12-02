@@ -180,14 +180,15 @@ each names a command that is a service.
           "list": [{"id": "labels", "title": "Label maker",
                     "page": "/tools/labels", "blurb": "Print shelf labels."}]},
 "data":  {"command": "serve", "status": "/api/data/status",
-          "sync": "/api/data/sync", "drop": "/api/data/drop"}
+          "sync": "/api/data/sync", "drop": "/api/data/drop",
+          "publish": "/api/data/publish"}
 ```
 
 Each `tools.list` entry needs an `id` (lowercase, unique, up to 41
 characters), a `title` and a `page` starting with `/`; `blurb` is optional.
 `tools.status` is optional: a GET that returns
 `{id: {applies, badge, ok, next, detail}}`, with `record` optional.
-`data.status` is required; `sync` and `drop` are optional. Every path starts
+`data.status` is required; `sync`, `drop` and `publish` (send the app's output to where it is shown, e.g. a kiosk's online copies) are optional. Every path starts
 with `/`. `Manifest.tool_urls()` gives each tool's absolute URL when the
 command declares a port, and `None` otherwise. Mistakes appear in
 `problems()`.

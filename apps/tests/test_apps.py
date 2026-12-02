@@ -152,13 +152,14 @@ def test_tools_and_data():
     tools = {"command": "serve", "status": "/api/s",
              "list": [{"id": "labels", "title": "Labels", "page": "/labels"},
                       {"id": "b-2", "title": "B", "page": "/b", "blurb": "x"}]}
-    data = {"command": "serve", "status": "/d", "sync": "/ds", "drop": "/dd"}
+    data = {"command": "serve", "status": "/d", "sync": "/ds", "drop": "/dd", "publish": "/dp"}
     good = Manifest({**GOOD, "tools": tools, "data": data})
     ok("a valid tools+data manifest has no problems", not good.problems(),
        str(good.problems()))
     ok("tools and data are in to_dict",
        good.to_dict()["tools"]["list"][0]["id"] == "labels"
        and good.to_dict()["data"]["sync"] == "/ds")
+    ok("a data block's publish path reaches a Dash (2026-12-02)", good.to_dict()["data"]["publish"] == "/dp")
     ok("absent blocks are None", Manifest(GOOD).tools is None
        and Manifest(GOOD).data_sources is None)
 
@@ -177,6 +178,7 @@ def test_tools_and_data():
         {"id": "a", "title": "T", "page": "nolead"}]})
     bad("needs a 'status'", data={"command": "serve"})
     bad("must be a path", data={**data, "drop": "drop"})
+    bad("must be a path", data={**data, "publish": "publish"})
 
     urls = good.tool_urls()
     ok("tool_urls with a port",

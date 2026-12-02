@@ -185,7 +185,8 @@ class Manifest:
         if not isinstance(block, dict):
             return None
         return {"command": block.get("command"), "status": block.get("status"),
-                "sync": block.get("sync"), "drop": block.get("drop")}
+                "sync": block.get("sync"), "drop": block.get("drop"),
+                "publish": block.get("publish")}
 
     def tool_urls(self):
         """{tool id: absolute page URL, or None when the command has no port}."""
@@ -378,7 +379,7 @@ class Manifest:
             out.append(problem)
         if not raw.get("status"):
             out.append("'data' needs a 'status' path")
-        for key in ("status", "sync", "drop"):
+        for key in ("status", "sync", "drop", "publish"):
             value = raw.get(key)
             if value is not None and not (isinstance(value, str)
                                           and value.startswith("/")):
