@@ -56,6 +56,10 @@ _EXCLUDE_DIRS = {
     # carried the lab's card and log about that store).
     ".dnetlab", ".claude", ".vscode", ".idea",
 }
+#: Folders at the top of an app that hold the exporting machine's working state:
+#: a `cache/` is rebuilt where the app runs. Carried, it told a store's new computer
+#: that it had already synced from Cova, with the lab's stale copy (2026-12-07).
+_EXCLUDE_ROOT_DIRS = {"cache"}
 _EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".log", ".wav", ".mp3", ".bak", ".tmp",
                      ".onnx", ".gguf", ".pt", ".bin", ".safetensors")
 _EXCLUDE_NAMES = {"config.local.json", "config.json.bak", ".env",
@@ -100,6 +104,9 @@ def export_app(manifest, out_path=None, include_config=False):
     def filter_entry(info):
         parts = info.name.split("/")
         base = parts[-1]
+        if len(parts) > 1 and parts[1] in _EXCLUDE_ROOT_DIRS:
+            skipped.append(info.name)
+            return None
         for part in parts[1:]:
             if _excluded(part):
                 skipped.append(info.name)
