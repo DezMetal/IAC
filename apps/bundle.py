@@ -39,9 +39,23 @@ import os
 import tarfile
 import time
 
-from .manifest import MANIFEST_NAME, Manifest, load
+from .manifest import MANIFEST_NAME, Manifest, load, terms_version
 
-__all__ = ["export_app", "import_bundle", "inspect_bundle", "SUFFIX"]
+__all__ = ["export_app", "import_bundle", "inspect_bundle", "SUFFIX",
+           "TermsRequired", "TERMS_RECORD"]
+
+#: Where an install keeps who accepted an app's own terms, and which version.
+#: It belongs to the machine, so a bundle never carries it.
+TERMS_RECORD = "TERMS_ACCEPTED.json"
+
+
+class TermsRequired(ValueError):
+    """The bundle declares its own terms and nobody has accepted this version
+    here yet. `terms` holds {"app", "file", "version", "text"} to show."""
+
+    def __init__(self, message, terms):
+        ValueError.__init__(self, message)
+        self.terms = terms
 
 SUFFIX = ".cellapp"
 
@@ -63,7 +77,8 @@ _EXCLUDE_ROOT_DIRS = {"cache"}
 _EXCLUDE_SUFFIXES = (".pyc", ".pyo", ".log", ".wav", ".mp3", ".bak", ".tmp",
                      ".onnx", ".gguf", ".pt", ".bin", ".safetensors")
 _EXCLUDE_NAMES = {"config.local.json", "config.json.bak", ".env",
-                  ".env.local", "secrets.json", "credentials.json"}
+                  ".env.local", "secrets.json", "credentials.json",
+                  "TERMS_ACCEPTED.json"}
 
 #: Config files, excluded by NAME rather than only by what the manifest
 #: declares. The first version keyed solely off `manifest.config`, so an app
@@ -196,14 +211,49 @@ def inspect_bundle(path):
     manifest = Manifest(manifest_data)
     return {"meta": meta, "manifest": manifest.to_dict(),
             "files": len(names), "bytes": os.path.getsize(path),
-            "problems": manifest.problems()}
+            "problems": manifest.problems(),
+            "terms": _bundle_terms(path, manifest)}
 
 
-def import_bundle(path, destination, overwrite=False):
+def _bundle_terms(path, manifest):
+    """The app's own terms as the bundle carries them, or None."""
+    declared = manifest.terms
+    if not declared:
+        return None
+    member = "%s/%s" % (manifest.name, declared["file"])
+    try:
+        with tarfile.open(path, "r:gz") as tar:
+            text = tar.extractfile(member).read().decode("utf-8")
+    except (KeyError, AttributeError, tarfile.TarError):
+        raise ValueError("%s declares terms in %s, but the bundle does not carry "
+                         "that file" % (os.path.basename(path), declared["file"]))
+    version = terms_version(text)
+    if not version:
+        raise ValueError("%s's terms (%s) have no \"Version X\" line"
+                         % (os.path.basename(path), declared["file"]))
+    return {"app": manifest.name, "file": declared["file"], "version": version,
+            "text": text}
+
+
+def _terms_accepted(target, version):
+    try:
+        with open(os.path.join(target, TERMS_RECORD), encoding="utf-8") as handle:
+            return json.load(handle).get("version") == version
+    except (OSError, ValueError):
+        return False
+
+
+def import_bundle(path, destination, overwrite=False, accepted=None):
     """Unpack a bundle into `destination`. Returns what landed.
 
     Validates the manifest before writing anything: a bundle that is not a
     Cell App should not leave a half-extracted directory behind.
+
+    An app that declares its own terms (`terms` in its manifest) is installed
+    only once a person has accepted that version of them: `accepted` is
+    {"name", "role"} (and optionally "how"), recorded in the app's folder as
+    TERMS_ACCEPTED.json. An update with the same version needs nothing; a new
+    version raises TermsRequired until it is accepted.
     """
     info = inspect_bundle(path)
     name = info["manifest"]["name"]
@@ -215,6 +265,25 @@ def import_bundle(path, destination, overwrite=False):
         raise ValueError("%s already exists. Pass overwrite to replace it -- "
                          "and note that its config would survive, since "
                          "bundles do not carry one." % target)
+
+    terms = info.get("terms")
+    record = None
+    if terms and not _terms_accepted(target, terms["version"]):
+        who = accepted or {}
+        if not accepted:
+            raise TermsRequired(
+                "%s comes with its own terms (version %s, %s). They must be read "
+                "and accepted, by a named person and their role, before it is "
+                "installed." % (name, terms["version"], terms["file"]), terms)
+        if not str(who.get("name") or "").strip() or not str(who.get("role") or "").strip():
+            raise TermsRequired("accepting %s's terms needs the name and role of the "
+                                "person accepting them" % name, terms)
+        record = {"app": name, "version": terms["version"], "file": terms["file"],
+                  "accepted_at": time.strftime("%Y-%m-%d %H:%M"),
+                  "name": str(who["name"]).strip(), "role": str(who["role"]).strip(),
+                  "by": os.environ.get("USERNAME") or os.environ.get("USER") or "?",
+                  "computer": os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or "?",
+                  "how": who.get("how") or "accepted on import"}
 
     os.makedirs(destination, exist_ok=True)
     # The app's own data on this machine (the manifest's `local` folders) is
@@ -239,8 +308,13 @@ def import_bundle(path, destination, overwrite=False):
         raise ValueError("the bundle unpacked but there is no %s at %s"
                          % (MANIFEST_NAME, target))
     manifest = load(manifest_path)
+    if record:
+        with open(os.path.join(target, TERMS_RECORD), "w", encoding="utf-8") as handle:
+            json.dump(record, handle, indent=2)
 
     return {"app": manifest.name, "path": target,
+            "terms": ({"version": terms["version"], "accepted": bool(record) or "earlier"}
+                      if terms else None),
             "version": manifest.version,
             "refused_members": refused, "kept_local": kept,
             "problems": manifest.problems(),

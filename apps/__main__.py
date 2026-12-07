@@ -26,7 +26,7 @@ import argparse
 import os
 import sys
 
-from .bundle import export_app, import_bundle, inspect_bundle
+from .bundle import TermsRequired, export_app, import_bundle, inspect_bundle
 from .console import say
 from .registry import Registry, check
 from .scaffold import SCAFFOLD_KINDS, scaffold
@@ -252,9 +252,25 @@ def cmd_inspect(args):
 def cmd_import(args):
     destination = args.into or os.path.join(os.path.expanduser("~"),
                                             ".cell", "apps")
+    accepted = ({"name": args.name, "role": args.role, "how": "--accept-terms"}
+                if args.accept_terms else None)
     try:
-        result = import_bundle(args.path, destination,
-                               overwrite=args.overwrite)
+        try:
+            result = import_bundle(args.path, destination,
+                                   overwrite=args.overwrite, accepted=accepted)
+        except TermsRequired as exc:
+            if accepted or not sys.stdin.isatty():
+                raise
+            say(exc.terms["text"])
+            say("  %s" % exc)
+            if input("  To accept them, type I AGREE: ").strip().upper() != "I AGREE":
+                say("  Not accepted, so nothing was installed.")
+                return 1
+            accepted = {"name": input("  Your full name: ").strip(),
+                        "role": input("  Your role: ").strip(),
+                        "how": "typed I AGREE"}
+            result = import_bundle(args.path, destination,
+                                   overwrite=args.overwrite, accepted=accepted)
     except (ValueError, OSError) as exc:
         say("  %s" % exc)
         return 1
@@ -338,6 +354,11 @@ def main(argv=None):
     importer = subparsers.add_parser("import")
     importer.add_argument("path")
     importer.add_argument("--into")
+    importer.add_argument("--accept-terms", action="store_true",
+                          help="the person named by --name and --role accepts "
+                               "the app's own terms (inspect shows them)")
+    importer.add_argument("--name", help="who accepts the app's terms")
+    importer.add_argument("--role", help="their role, e.g. owner")
     importer.add_argument("--overwrite", action="store_true")
 
     args = parser.parse_args(argv)

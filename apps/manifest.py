@@ -40,8 +40,18 @@ _TOOL_ID_OK = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 _KNOWN = {
     "cellapp", "name", "title", "summary", "version", "domain", "register",
     "commands", "requires", "config", "compute", "homepage", "author",
-    "icon", "tags", "ui", "tools", "data", "local",
+    "icon", "tags", "ui", "tools", "data", "local", "terms",
 }
+
+#: The version line of a terms file: "Version 1.0 · 7 December 2026".
+_TERMS_VERSION = re.compile(r"^\s*Version\s+([0-9][\w.]*)", re.M)
+
+
+def terms_version(text):
+    """The version a terms text declares, or None."""
+    match = _TERMS_VERSION.search(text or "")
+    return match.group(1) if match else None
+
 
 #: Hardware or environment an app can ask for, and who can answer.
 KNOWN_CAPABILITIES = {
@@ -169,6 +179,25 @@ class Manifest:
                          if isinstance(items, list) else [])}
 
     @property
+    def terms(self):
+        """The app's own terms: `terms`, a text file relative to the app that a
+        person accepts before the app is installed (bundle.import_bundle).
+        {"file", "path", "version"} or None. The version is the file's
+        "Version X" line, so new terms with a new version are asked again."""
+        value = self.data.get("terms")
+        if not isinstance(value, str) or not value.strip():
+            return None
+        rel = value.strip().replace("\\", "/")
+        if rel.startswith("/") or ".." in rel.split("/"):
+            return None
+        path = os.path.join(self.root, *rel.split("/")) if self.root else None
+        version = None
+        if path and os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                version = terms_version(handle.read())
+        return {"file": rel, "path": path, "version": version}
+
+    @property
     def local(self):
         """Folders (relative to the app) that hold this machine's own data: the
         `local` list. A bundle carries them for a first install; an update never
@@ -287,6 +316,17 @@ class Manifest:
             issues.append("unknown capabilities %s; known: %s"
                           % (", ".join(unknown_caps),
                              ", ".join(sorted(KNOWN_CAPABILITIES))))
+
+        if "terms" in self.data:
+            terms = self.terms
+            if not terms:
+                issues.append("'terms' must be a path inside the app to its terms "
+                              "file, e.g. \"TERMS.txt\"")
+            elif terms["path"] and not os.path.isfile(terms["path"]):
+                issues.append("'terms' names %s, which does not exist" % terms["path"])
+            elif terms["path"] and not terms["version"]:
+                issues.append("'terms' file %s has no \"Version X\" line, so a "
+                              "change to it could not be asked again" % terms["file"])
 
         block = self.data.get("ui")
         if block is not None and not isinstance(block, dict):
@@ -417,7 +457,7 @@ class Manifest:
             "compute": self.compute_mode,
             "ui": self.ui, "ui_url": self.ui_url(),
             "tools": self.tools, "tool_urls": self.tool_urls(),
-            "data": self.data_sources, "local": self.local,
+            "data": self.data_sources, "local": self.local, "terms": self.terms,
             "root": self.root, "path": self.path,
             "valid": self.valid, "problems": self.problems(),
             "unknown_keys": self.unknown_keys(),

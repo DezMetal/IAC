@@ -363,6 +363,74 @@ def test_local_data_survives_an_update():
             shutil.rmtree(d, ignore_errors=True)
 
 
+def test_app_terms():
+    """2026-12-07: every app D-Net Lab ships carries its own terms, and nobody
+    installs it without a named person accepting that version of them."""
+    print("\napp terms")
+    from IAC.apps.bundle import TERMS_RECORD, TermsRequired
+    src = tempfile.mkdtemp(prefix="apps-src-")
+    out = tempfile.mkdtemp(prefix="apps-out-")
+    into = tempfile.mkdtemp(prefix="apps-in-")
+    try:
+        app = os.path.join(src, "termed")
+        os.makedirs(app)
+        with open(os.path.join(app, MANIFEST_NAME), "w", encoding="utf-8") as f:
+            json.dump({"cellapp": "1.0", "name": "termed", "version": "1",
+                       "commands": {"serve": {"run": "code:main"}}, "terms": "TERMS.txt"}, f)
+        with open(os.path.join(app, "code.py"), "w", encoding="utf-8") as f:
+            f.write("V = 1\n")
+        manifest = load(os.path.join(app, MANIFEST_NAME))
+        ok("a declared terms file that is missing is a problem",
+           any("'terms' names" in p for p in manifest.problems()), manifest.problems())
+        with open(os.path.join(app, "TERMS.txt"), "w", encoding="utf-8") as f:
+            f.write("APP TERMS\nVersion 1.0 · 7 December 2026\n\nUse it well.\n")
+        manifest = load(os.path.join(app, MANIFEST_NAME))
+        ok("the manifest reads the terms and their version",
+           manifest.terms and manifest.terms["version"] == "1.0" and not manifest.problems(),
+           (manifest.terms, manifest.problems()))
+        bundle = export_app(manifest, os.path.join(out, "t1.cellapp"))["path"]
+        seen = inspect_bundle(bundle)["terms"]
+        ok("inspect shows the terms a bundle carries",
+           seen and seen["version"] == "1.0" and "Use it well." in seen["text"], seen)
+        try:
+            import_bundle(bundle, into)
+            refused = False
+        except TermsRequired as exc:
+            refused = exc.terms["version"] == "1.0"
+        ok("without acceptance nothing is installed",
+           refused and not os.path.exists(os.path.join(into, "termed")))
+        try:
+            import_bundle(bundle, into, accepted={"name": "", "role": "owner"})
+            nameless = False
+        except TermsRequired:
+            nameless = True
+        ok("acceptance needs a name and a role", nameless and not os.path.exists(os.path.join(into, "termed")))
+        landed = import_bundle(bundle, into, accepted={"name": "Sam", "role": "owner"})
+        with open(os.path.join(into, "termed", TERMS_RECORD), encoding="utf-8") as f:
+            record = json.load(f)
+        ok("acceptance installs it and is recorded with the app",
+           landed["terms"]["version"] == "1.0" and record["name"] == "Sam"
+           and record["role"] == "owner" and record["version"] == "1.0", record)
+        again = import_bundle(bundle, into, overwrite=True)
+        ok("an update with the same terms does not ask again", again["terms"]["accepted"] == "earlier")
+        with open(os.path.join(app, "TERMS.txt"), "w", encoding="utf-8") as f:
+            f.write("APP TERMS\nVersion 1.1 · 8 December 2026\n\nNew.\n")
+        shutil.copy(os.path.join(into, "termed", TERMS_RECORD), os.path.join(app, TERMS_RECORD))
+        newer = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "t2.cellapp"))["path"]
+        with tarfile.open(newer, "r:gz") as tar:
+            ok("a bundle never carries this machine's acceptance",
+               not [n for n in tar.getnames() if n.endswith(TERMS_RECORD)])
+        try:
+            import_bundle(newer, into, overwrite=True)
+            asked = False
+        except TermsRequired:
+            asked = True
+        ok("new terms are asked again before the update", asked)
+    finally:
+        for d in (src, out, into):
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def test_bundle_safety():
     """A bundle is untrusted input: a tar entry may try to escape."""
     print("\nbundle safety")
@@ -841,6 +909,7 @@ def main():
     test_registry()
     test_bundles()
     test_local_data_survives_an_update()
+    test_app_terms()
     test_bundle_safety()
     test_runner()
     test_service_survives_tree_kill()

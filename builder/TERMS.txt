@@ -1,0 +1,57 @@
+D-NET LAB APP TERMS
+IAC Builder
+Version 1.0 · 7 December 2026
+
+These App Terms cover IAC Builder ("the App"), including every update of it. They add to
+D-Net Lab's Software Terms, which come with every D-Net Lab install. Where the two differ,
+these App Terms decide for the App. If you have not accepted the Software Terms,
+everything below still applies to the App.
+
+1. WHOSE IT IS, AND WHAT YOU MAY DO
+
+The App's code is open-source software under the Apache License 2.0, which comes with it
+(LICENSE, in the IAC folder). That licence alone sets what you may do with the code, and
+these App Terms take nothing away from it. It gives no right to D-Net Lab's names or
+marks, or to any other part of D-Net Lab's software, methods or standards.
+
+2. WHAT THE APP DOES, AND WHAT IT DOES NOT
+
+The IAC Builder builds, runs and exports pipelines and apps. What a pipeline or app you
+build does when it runs, and what it is used for, is your responsibility.
+
+3. YOUR RESPONSIBILITY
+
+You alone are responsible for how you use the App and what you do with its results, for
+following every law, regulation and rule that applies to you, and for keeping to the
+terms of every service the App connects to. D-Net Lab is not responsible for any breach
+of them by you or by anyone using the App for you.
+
+You will defend D-Net Lab and hold it harmless against any claim, fine, penalty, loss or
+cost, including reasonable legal fees, that comes from your use of the App or from a
+breach by you of a law, a regulation, a third party's terms or these App Terms.
+
+4. NO OTHER PROMISES
+
+The App does what the plan, quote or order it came with says it does. Beyond that it is
+provided as it is, without any other promise, including any implied promise that it
+suits a particular purpose or never stops or errs. D-Net Lab is not liable for indirect
+or consequential losses, such as lost profits, lost sales or lost data, and its total
+liability for any claim about the App is limited to what you paid D-Net Lab for the App,
+or US$100 if that is greater. These limits do not apply to what you owe under section 3,
+or to a liability the law does not allow to be limited.
+
+5. GENERAL
+
+The laws of the State of New York govern these App Terms, and its courts decide any
+dispute about them. If one part cannot be enforced, the rest still applies. Not acting
+on a breach is not a waiver of it. D-Net Lab may pass these App Terms to a company that
+takes over its business. When these App Terms change, their version changes, and the new
+version must be accepted before the App is installed or updated.
+
+ACCEPTANCE
+
+You accept these App Terms when a person who may act for you types I AGREE, with their
+name and role, while installing or adding the App, and by using it. The record is kept
+with the App. Nothing needs to be printed or signed.
+
+D-Net Lab · FromMindToMatter@DNet.LIVE · lab.dnet.live

@@ -18,7 +18,7 @@ being rewritten. Nothing here owns a UI, deliberately.
 
 import os
 
-from .apps.bundle import export_app, import_bundle, inspect_bundle
+from .apps.bundle import TermsRequired, export_app, import_bundle, inspect_bundle
 from .apps.registry import Registry, check
 from .apps.scaffold import SCAFFOLD_KINDS, scaffold
 from .apps.runner import RunError, Runner
@@ -239,15 +239,27 @@ def build_domain(config=None):
              "into": {"type": "string",
                       "description": "Where to put it. Defaults to "
                                      "~/.cell/apps."},
-             "overwrite": {"type": "boolean"}},
+             "overwrite": {"type": "boolean"},
+             "accept_terms": {"type": "boolean",
+                              "description": "The person named accepts the app's "
+                                             "own terms (apps.inspect shows them)."},
+             "name": {"type": "string", "description": "Who accepts the terms."},
+             "role": {"type": "string",
+                      "description": "Their role, e.g. owner or manager."}},
             required=["path"])
     def _import(args, context=None):
         args = args or {}
         destination = args.get("into") or os.path.join(
             os.path.expanduser("~"), ".cell", "apps")
         try:
+            accepted = ({"name": args.get("name"), "role": args.get("role"),
+                         "how": "apps.import"} if args.get("accept_terms") else None)
             result = import_bundle(args.get("path"), destination,
-                                   overwrite=bool(args.get("overwrite")))
+                                   overwrite=bool(args.get("overwrite")),
+                                   accepted=accepted)
+        except TermsRequired as exc:
+            return {"status": "error", "error": str(exc),
+                    "data": {"terms_required": exc.terms}}
         except (ValueError, OSError) as exc:
             return {"status": "error", "error": str(exc)}
         get_registry(config, refresh=True)

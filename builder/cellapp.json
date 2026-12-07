@@ -4,6 +4,7 @@
   "title": "IAC Builder",
   "summary": "Build, run and export IAC pipelines and IAC Apps, call any registered operation, and check agent specs.",
   "version": "1.0",
+  "terms": "TERMS.txt",
   "author": "D-Net Lab",
   "homepage": "https://lab.dnet.live",
   "tags": ["builder", "pipelines", "apps", "agents"],
