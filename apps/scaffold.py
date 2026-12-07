@@ -36,7 +36,7 @@ import json
 import os
 import re
 
-__all__ = ["scaffold", "SCAFFOLD_KINDS"]
+__all__ = ["scaffold", "SCAFFOLD_KINDS", "PIPELINE_FILE"]
 
 #: What a new app can start as. Deliberately few: these are starting points,
 #: not a framework of options to choose between.
@@ -44,6 +44,18 @@ SCAFFOLD_KINDS = {
     "service": "an HTTP service with a JSON API and an IAC domain",
     "ui": "a service plus a DSS-styled web GUI",
     "tool": "a command-line tool with an IAC domain, no server",
+    "pipeline": "an IAC pipeline (pipeline.json) run by IAC's own runner; no code",
+}
+
+#: The file a pipeline app's one command runs. IAC's runner reads it; the app
+#: has no code of its own, so there is no second way to run a pipeline.
+PIPELINE_FILE = "pipeline.json"
+
+_STARTER_PIPELINE = {
+    "iac_version": "2.0",
+    "_doc": "REPLACE: say what this pipeline does, in one sentence.",
+    "data_payload": {},
+    "plan": [{"op": "core.log", "args": {"message": "replace this plan"}}],
 }
 
 _NAME_OK = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
@@ -77,6 +89,16 @@ def _manifest(name, title, summary, kind, needs_cell, port):
             "service": True,
             "port": port,
         }
+    if kind == "pipeline":
+        # Run by IAC's own command line (IAC.iac:main: it loads the registry,
+        # then hands the file to the runner) from the app's own folder, where
+        # the launcher starts every command. Not runner.execute_from_cli,
+        # which loads no registry. No domain, no code, no config.json: the
+        # pipeline carries its own `config`.
+        data["commands"]["run"] = {"run": "IAC.iac:main",
+                                   "args": [PIPELINE_FILE]}
+        del data["config"]
+        return data
     if kind == "tool":
         data["commands"]["run"] = {"run": "%s.app:main" % _module_name(name)}
     data["commands"]["check"] = {
@@ -331,6 +353,19 @@ def register(registry=None, config=None, allow=None, replace=False):
                                          allow=allow)
 '''
 
+_PIPELINE_README = '''# %(title)s
+
+%(summary)s
+
+An IAC App of kind pipeline: `pipeline.json` is the whole app. Its one
+command, `run`, hands that file to IAC's own command line, so it runs exactly
+as `python3 -m IAC.iac pipeline.json` would, from this folder. Open it in the IAC Builder to
+change it on the canvas.
+
+    python3 -m IAC.apps run %(name)s
+'''
+
+
 _APP = '''"""%(title)s -- the command line.
 
 `check` reports readiness; add your own subcommands beside it. Keep this and
@@ -395,7 +430,7 @@ same behaviour.
 
 
 def scaffold(name, directory, kind="service", title=None, summary=None,
-             needs_cell=False, port=8800):
+             needs_cell=False, port=8800, pipeline=None):
     """Create a new Cell App. Returns what was written.
 
     Raises `ValueError` with a usable sentence rather than writing a partial
@@ -411,6 +446,19 @@ def scaffold(name, directory, kind="service", title=None, summary=None,
         raise ValueError("kind must be one of: %s"
                          % ", ".join("%s (%s)" % (k, v)
                                      for k, v in SCAFFOLD_KINDS.items()))
+
+    if pipeline is not None and kind != "pipeline":
+        raise ValueError("a pipeline was given, but kind is %r; use kind "
+                         "'pipeline' to make it an app" % kind)
+    if kind == "pipeline":
+        pipeline = _STARTER_PIPELINE if pipeline is None else pipeline
+        if not isinstance(pipeline, dict) or not isinstance(pipeline.get("plan"), list):
+            raise ValueError("a pipeline is a JSON object with a 'plan' list")
+        from IAC.schema import validate_plan
+        valid, errors = validate_plan(pipeline)
+        if not valid:
+            raise ValueError("the pipeline is not valid, so no app was made: %s"
+                             % "; ".join(str(e) for e in errors[:5]))
 
     # The DIRECTORY is the module name, not the app name. An app may
     # sensibly be called "note-taker", and Python cannot import a hyphen --
@@ -444,6 +492,13 @@ def scaffold(name, directory, kind="service", title=None, summary=None,
     write("cellapp.json",
           json.dumps(_manifest(name, title, summary, kind, needs_cell, port),
                      indent=2) + "\n")
+    if kind == "pipeline":
+        write(PIPELINE_FILE, json.dumps(pipeline, indent=2, ensure_ascii=False) + "\n")
+        write("README.md", _PIPELINE_README % fields)
+        return {"app": name, "path": root, "kind": kind, "files": written,
+                "module": None,
+                "next": ("python3 -m IAC.apps run %s -- runs %s through IAC's "
+                         "runner." % (name, PIPELINE_FILE))}
     write("__init__.py", '"""%s"""\n' % summary)
     write("app.py", _APP % fields)
     write("iac_domain.py", _DOMAIN % fields)

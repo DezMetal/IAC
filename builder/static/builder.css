@@ -1,0 +1,224 @@
+/* IAC Builder -- layout only. Every colour is a DSS token (var(--dss-*)) and
+   every surface a DSS class, so themes and presets follow.
+
+   THE PAGE is the house look of lab.dnet.live: the shell's nebula grid
+   (body.dss-bg-grid) stays visible, and everything floats on it as notched
+   glass cards with real gaps between them; section titles are mono
+   uppercase over the iridescent rule; standalone notes are note-bars
+   (DNetLab/WEB_STANDARDS.md 7a); cards and rows answer the cursor (7b);
+   anything that grows scrolls inside a capped box (7d).
+
+   THE CANVAS here is interim. The lab's canvas is Weave; the builder is to
+   draw a pipeline as a Weave board in Weave's embed rather than keep a
+   canvas of its own (IAC card, next: BUILDER CANVAS IS WEAVE'S). Until
+   then it keeps Weave's look: dot grid on --dss-bg, notched solid cards on
+   an unclipped wrapper, glows as drop-shadow() on the wrapper. */
+
+[hidden] { display: none !important; }
+
+.ib { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+
+/* A smaller DSS notch for small surfaces, as Weave does: min() against
+   --dss-cut so a preset that turns cuts off turns these off too. */
+.ib-op, .ib-hint, .ib-result, .ib-node-card, .ib-pre, .ib-name {
+  --ib-cut: min(8px, var(--dss-cut));
+  clip-path: polygon(0 var(--ib-cut), var(--ib-cut) 0, 100% 0, 100% calc(100% - var(--ib-cut)),
+                     calc(100% - var(--ib-cut)) 100%, 0 100%); }
+
+/* ── section titles: lab.dnet.live's .section-title ────────────────────── */
+.ib-title { margin: 0 0 .9rem; padding-bottom: .5rem; position: relative;
+  font-family: var(--dss-font-mono); font-size: .95rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--dss-ink); text-shadow: 0 0 18px var(--dss-accent-weak); }
+.ib-title::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; max-width: 15ch;
+  height: 1.5px; background: var(--dss-iri); opacity: .85; }
+.ib-lead { margin: -.2rem 0 1rem; color: var(--dss-ink-soft); font-size: .92rem; line-height: 1.5;
+  max-width: 68ch; text-wrap: pretty; }
+
+/* ── modes: the site's nav links, iridescent underline on the current ──── */
+.ib-modes { display: flex; align-items: center; gap: 1.6rem; flex: 0 0 auto; padding: .9rem 1.4rem .2rem; }
+.ib-mode { position: relative; cursor: pointer; background: none; border: 0; padding: .35rem 0;
+  font-family: var(--dss-font-mono); font-size: .8rem; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--dss-ink-soft); transition: color var(--dss-speed) var(--dss-ease); }
+.ib-mode::after { content: ""; position: absolute; left: 0; bottom: 0; height: 1.5px; width: 0;
+  background: var(--dss-iri); transition: width var(--dss-speed) var(--dss-ease); }
+.ib-mode:hover { color: var(--dss-ink); }
+.ib-mode:hover::after, .ib-mode[aria-selected="true"]::after { width: 100%; }
+.ib-mode[aria-selected="true"] { color: var(--dss-ink); text-shadow: 0 0 14px var(--dss-accent-weak); }
+.ib-modes-end { margin-left: auto; }
+
+.ib-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ib-scroll { overflow: auto; }
+.ib-page { padding: 1.4rem 1.4rem 2.2rem; }
+
+/* ── the studio: toolbar card over three cards ─────────────────────────── */
+.ib-studio { padding: .9rem 1.4rem 1.4rem; gap: 1rem; }
+.ib-toolbar.dss-card { display: flex; align-items: center; gap: .6rem 1.1rem; flex: 0 0 auto; flex-wrap: wrap;
+  padding: .7rem 1.1rem; --dss-cut: 14px; }
+.ib-tgroup { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.ib-tgroup + .ib-tgroup { padding-left: 1.1rem; border-left: 1px solid var(--dss-rule); }
+.ib-toolbar .dss-select, .ib-app .dss-select { width: auto; font-size: .85rem; padding: .4rem 2rem .4rem .7rem; min-height: 0; }
+.ib-pick { min-width: 15rem; max-width: 22rem; }
+.ib-name { font-family: var(--dss-font-mono); font-size: .8rem; color: var(--dss-accent-ink);
+  max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: .35rem .7rem; border: 1px solid var(--dss-rule-strong); background: var(--dss-bg);
+  box-shadow: inset 0 0 12px var(--dss-accent-weak); }
+.ib-name.is-dirty { border-color: var(--dss-warning); }
+.ib-name.is-dirty::after { content: " · changed"; color: var(--dss-warning); }
+.ib-toolbar-end { margin-left: auto; }
+
+.ib-work { flex: 1 1 auto; min-height: 0; display: grid; gap: 1rem;
+  grid-template-columns: 18rem minmax(0, 1fr) 23rem; }
+.ib-side.dss-card, .ib-insp.dss-card { min-height: 0; display: flex; flex-direction: column;
+  padding: 1rem 1rem .6rem; --dss-cut: 18px; }
+.ib-search { width: 100%; flex: 0 0 auto; font-size: .88rem; padding: .5rem .7rem; }
+.ib-oplist { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: .7rem -.4rem 0; padding: 0 .4rem .6rem;
+  scrollbar-width: thin; scrollbar-color: var(--dss-rule-strong) transparent; }
+
+/* A domain is a group heading; its operations are rows on a surface. */
+.ib-domain { margin-top: .45rem; }
+.ib-domain > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .45rem;
+  font-family: var(--dss-font-mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--dss-ink-soft); padding: .4rem .15rem; border-bottom: 1px solid var(--dss-rule-soft);
+  transition: color var(--dss-speed) var(--dss-ease); }
+.ib-domain > summary::-webkit-details-marker { display: none; }
+.ib-domain > summary::before { content: "▸"; color: var(--dss-accent); transition: transform var(--dss-speed) var(--dss-ease); }
+.ib-domain[open] > summary::before { transform: rotate(90deg); }
+.ib-domain > summary:hover, .ib-domain[open] > summary { color: var(--dss-ink); }
+.ib-domain[open] > summary { margin-bottom: .4rem; }
+.ib-op { display: block; width: 100%; text-align: left; cursor: pointer; margin-bottom: .35rem;
+  font-family: var(--dss-font-mono); font-size: .8rem; font-weight: 600; color: var(--dss-ink);
+  background: var(--dss-surface-solid); border: 1px solid var(--dss-rule); padding: .5rem .65rem;
+  transition: border-color var(--dss-speed) var(--dss-ease), transform var(--dss-speed) var(--dss-ease); }
+.ib-op:hover, .ib-op:focus-visible { border-color: var(--dss-accent); transform: translateX(3px); }
+.ib-op small { display: block; font-weight: 400; color: var(--dss-ink-soft); font-size: .7rem; margin-top: .15rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── inspector ─────────────────────────────────────────────────────────── */
+.ib-tabs { display: flex; gap: .25rem; flex: 0 0 auto; border-bottom: 1px solid var(--dss-rule); }
+.ib-tab { flex: 1; cursor: pointer; padding: .45rem .2rem; font-family: var(--dss-font-mono); font-size: .66rem;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--dss-ink-soft); background: transparent;
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--dss-radius) var(--dss-radius) 0 0;
+  transition: color var(--dss-speed) var(--dss-ease), background-color var(--dss-speed) var(--dss-ease); }
+.ib-tab:hover { color: var(--dss-ink); }
+.ib-tab[aria-selected="true"] { color: var(--dss-accent-ink); border-color: var(--dss-rule-strong);
+  background: var(--dss-accent-weak); }
+.ib-pane { flex: 1 1 auto; min-height: 0; overflow: auto; padding: .85rem .1rem .4rem;
+  display: flex; flex-direction: column; gap: .65rem;
+  scrollbar-width: thin; scrollbar-color: var(--dss-rule-strong) transparent; }
+.ib-pane .dss-field { margin: 0; }
+
+/* ── notes: lab.dnet.live's .note-bar ──────────────────────────────────── */
+.ib-hint { margin: 0; padding: .75rem .95rem; font-size: .86rem; line-height: 1.5; text-wrap: pretty;
+  color: var(--dss-ink-soft); background: var(--dss-accent-weak); border-left: 2px solid var(--dss-accent); }
+.ib-hint:empty { display: none; }
+
+/* ── the canvas: Weave's stage ─────────────────────────────────────────── */
+.ib-stage-card.dss-card { padding: 0; min-height: 0; min-width: 0; display: flex; --dss-cut: 22px; }
+.ib-canvas { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; outline: none;
+  user-select: none; -webkit-user-select: none; background-color: var(--dss-bg);
+  background-image: radial-gradient(circle, var(--dss-rule-strong) 1px, transparent 1.2px); background-size: 20px 20px;
+  scrollbar-width: thin; scrollbar-color: var(--dss-rule-strong) transparent; }
+.ib-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--dss-accent-weak); }
+.ib-wires { position: absolute; left: 0; top: 0; overflow: visible; max-width: none; pointer-events: none; }
+.ib-wires path { fill: none; stroke: var(--dss-rule-strong); stroke-width: 2.2; pointer-events: stroke; cursor: pointer;
+  transition: stroke var(--dss-speed) var(--dss-ease); }
+.ib-wires path:hover { stroke: var(--dss-accent); stroke-width: 3.4; filter: drop-shadow(0 0 4px var(--dss-accent-weak)); }
+.ib-wires path.is-live { stroke: var(--dss-accent); stroke-dasharray: 6 5; stroke-width: 2; }
+.ib-nodes { position: absolute; left: 0; top: 0; }
+.ib-empty { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 26rem;
+  text-align: center; pointer-events: none; }
+
+/* The wrapper carries position, ports and glows; the card carries the
+   surface and the notch. */
+.ib-node { position: absolute; width: 14rem; display: flex; flex-direction: column;
+  transition: filter .18s var(--dss-ease); }
+.ib-node-card.dss-card { --ib-cut: min(12px, var(--dss-cut)); flex: 1 1 auto; padding: 0; display: flex;
+  flex-direction: column; overflow: hidden; filter: none; }
+.ib-node:hover > .ib-node-card { border-color: var(--dss-rule-strong); }
+.ib-node.is-selected > .ib-node-card { border-color: var(--dss-accent); }
+.ib-node.is-selected { filter: drop-shadow(0 0 1.5px var(--dss-accent)) drop-shadow(0 0 12px var(--dss-accent-weak)); }
+.ib-node.is-missing > .ib-node-card { border-color: var(--dss-error); border-style: dashed; }
+.ib-node.is-ok > .ib-node-card { border-color: var(--dss-success); }
+.ib-node.is-ok { filter: drop-shadow(0 0 2px var(--dss-success)) drop-shadow(0 0 10px var(--dss-success)); }
+.ib-node.is-failed > .ib-node-card { border-color: var(--dss-error); }
+.ib-node.is-failed { filter: drop-shadow(0 0 2px var(--dss-error)) drop-shadow(0 0 10px var(--dss-error)); }
+.ib-node-head { display: flex; align-items: center; gap: .4rem; padding: .5rem .55rem .45rem .85rem; cursor: grab;
+  border-bottom: 1px solid var(--dss-rule-soft); background: var(--dss-accent-weak); }
+.ib-node-head:active { cursor: grabbing; }
+.ib-node-head strong { font-family: var(--dss-font-mono); font-size: .8rem; color: var(--dss-ink); flex: 1 1 auto;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-node-x { font: inherit; line-height: 1; background: transparent; border: 0; color: var(--dss-ink-soft);
+  cursor: pointer; padding: .1rem .3rem; border-radius: var(--dss-radius); }
+.ib-node-x:hover { color: var(--dss-error); }
+.ib-node-body { padding: .5rem .85rem .6rem; font-family: var(--dss-font-mono); font-size: .72rem;
+  color: var(--dss-ink-soft); min-height: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-port { position: absolute; z-index: 5; width: 14px; height: 14px; border-radius: 50%; cursor: crosshair;
+  background: var(--dss-surface-solid); border: 2px solid var(--dss-accent);
+  transition: transform .15s, background-color .15s; }
+.ib-port:hover, .ib-port.is-target { transform: scale(1.35); background: var(--dss-accent); }
+.ib-port--in { left: -7px; top: 10px; }
+.ib-port--out { right: -7px; }
+.ib-port-label { position: absolute; z-index: 5; right: 12px; font-size: .64rem; font-family: var(--dss-font-mono);
+  color: var(--dss-accent-ink); pointer-events: none; transform: translateY(-1px); }
+
+/* ── forms, results ────────────────────────────────────────────────────── */
+.ib-code { font-family: var(--dss-font-mono); font-size: .8rem; width: 100%; min-height: 12rem; }
+.ib-tall { min-height: 22rem; }
+.ib-pre { white-space: pre-wrap; word-break: break-word; margin: 0; padding: .7rem .8rem;
+  border: 1px solid var(--dss-rule); background: var(--dss-bg); color: var(--dss-ink); max-height: 60vh; overflow: auto; }
+.ib-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.ib-row .dss-input { flex: 1 1 12rem; }
+.ib-check { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--dss-ink-soft); }
+.ib-field-help { display: block; color: var(--dss-ink-soft); font-size: .75rem; margin-top: .2rem; }
+.ib-req { color: var(--dss-accent); }
+
+.ib-result { background: var(--dss-surface-solid); border: 1px solid var(--dss-rule); border-left-width: 3px;
+  padding: .65rem .8rem; margin: 0 0 .5rem; }
+.ib-result.is-ok { border-left-color: var(--dss-success); }
+.ib-result.is-failed { border-left-color: var(--dss-error); }
+.ib-result.is-warn { border-left-color: var(--dss-warning); }
+.ib-result header { display: flex; gap: .5rem; align-items: baseline; font-size: .85rem; }
+.ib-result header strong { font-family: var(--dss-font-mono); color: var(--dss-ink); }
+.ib-result header span { margin-left: auto; color: var(--dss-ink-soft); font-size: .75rem; }
+.ib-result pre { white-space: pre-wrap; word-break: break-word; font-family: var(--dss-font-mono);
+  font-size: .75rem; margin: .4rem 0 0; max-height: 16rem; overflow: auto; color: var(--dss-ink-soft); }
+.ib-out { max-height: 70vh; overflow: auto; scrollbar-width: thin; }
+.ib-problems { margin: .3rem 0; padding-left: 1.1rem; }
+.ib-problems li { margin: .2rem 0; font-size: .85rem; }
+.ib-problems code { color: var(--dss-accent-ink); }
+
+/* ── apps, agents, operations ──────────────────────────────────────────── */
+.ib-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.ib-cols > div { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+.ib-head { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+.ib-head .ib-title { margin-right: auto; }
+.ib-panel.dss-card { margin: 0; }
+.ib-panel > .dss-field, .ib-panel > form, .ib-panel > .ib-row { margin-top: .8rem; }
+
+/* Apps are peers: a grid of cards that lift (WEB_STANDARDS 7b, 8). */
+.ib-appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1.25rem; }
+.ib-app.dss-card { padding: 1.1rem 1.2rem; --dss-cut: 18px; display: flex; flex-direction: column; gap: .4rem; }
+.ib-app.dss-card:hover { transform: translateY(-2px); border-color: var(--dss-rule-strong); }
+.ib-app-head { display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.ib-app-head strong { font-family: var(--dss-font-mono); font-size: .9rem; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--dss-ink); }
+.ib-app-head code { color: var(--dss-accent-ink); font-size: .74rem; }
+.ib-app p { margin: 0; font-size: .88rem; line-height: 1.45; color: var(--dss-ink-soft); }
+.ib-app .ib-row { margin-top: auto; padding-top: .5rem; }
+.ib-app .dss-select { width: auto; }
+.ib-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: .6rem 0 0; }
+.ib-chips:empty { display: none; }
+.ib-chips button { font: inherit; font-size: .8rem; cursor: pointer; color: var(--dss-ink);
+  background: var(--dss-surface-solid); border: 1px solid var(--dss-rule); border-radius: 999px; padding: .25rem .7rem;
+  transition: border-color var(--dss-speed) var(--dss-ease); }
+.ib-chips button:hover { border-color: var(--dss-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ib-op:hover, .ib-app.dss-card:hover, .ib-port:hover, .ib-port.is-target { transform: none; }
+}
+
+@media (max-width: 1200px) {
+  .ib-work { grid-template-columns: 15rem minmax(0, 1fr); grid-template-rows: minmax(22rem, 1fr) auto; }
+  .ib-insp.dss-card { grid-column: 1 / -1; max-height: 40vh; }
+  .ib-cols { grid-template-columns: 1fr; }
+}

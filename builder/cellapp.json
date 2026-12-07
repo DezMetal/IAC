@@ -1,0 +1,26 @@
+{
+  "cellapp": "1.0",
+  "name": "iac",
+  "title": "IAC Builder",
+  "summary": "Build, run and export IAC pipelines and IAC Apps, call any registered operation, and check agent specs.",
+  "version": "1.0",
+  "author": "D-Net Lab",
+  "homepage": "https://lab.dnet.live",
+  "tags": ["builder", "pipelines", "apps", "agents"],
+  "commands": {
+    "serve": {
+      "run": "IAC.builder.server:main",
+      "service": true,
+      "port": 5100,
+      "summary": "The builder, on loopback."
+    }
+  },
+  "ui": {"route": "/", "command": "serve", "title": "IAC Builder"},
+  "requires": {
+    "cell": false,
+    "python": ">=3.9",
+    "packages": [],
+    "capabilities": []
+  },
+  "config": "config.json"
+}

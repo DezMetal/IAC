@@ -152,6 +152,9 @@ def build_domain(config=None):
                                               args.get("args"))
         except RunError as exc:
             return {"status": "error", "error": str(exc)}
+        if record.get("finished"):
+            return {"status": "ok", "data": record,
+                    "message": "%s:%s ran and finished (exit 0)" % (name, command)}
         return {"status": "ok", "data": record,
                 "message": "%s:%s started (pid %s)%s"
                            % (name, command, record["pid"],
@@ -253,13 +256,19 @@ def build_domain(config=None):
                            % (result["app"], result["path"], result["next"])}
 
     @apps.op("new",
-             "Create a new Cell App: a manifest, a service, an IAC domain, "
-             "and optionally a DSS-styled GUI",
+             "Create a new IAC App: a manifest plus a service, a tool, a "
+             "DSS-styled GUI, or a pipeline run by IAC's runner",
              {"name": {"type": "string",
                        "description": "Lowercase id, e.g. 'note-taker'."},
               "kind": {"type": "string",
-                       "description": "service | ui | tool. 'ui' adds a web "
-                                      "GUI styled by DSS."},
+                       "description": "service | ui | tool | pipeline. 'ui' "
+                                      "adds a web GUI styled by DSS; 'pipeline' "
+                                      "makes an app whose one command runs "
+                                      "'pipeline' through IAC's runner."},
+              "pipeline": {"type": "object",
+                           "description": "For kind 'pipeline': the pipeline "
+                                          "(an object with a 'plan' list). "
+                                          "Omitted, a starter plan is written."},
               "title": {"type": "string"},
               "summary": {"type": "string",
                           "description": "One sentence on what it DOES. Not "
@@ -283,7 +292,8 @@ def build_domain(config=None):
                 kind=args.get("kind") or "service",
                 title=args.get("title"), summary=args.get("summary"),
                 needs_cell=bool(args.get("needs_cell")),
-                port=int(args.get("port") or 8800))
+                port=int(args.get("port") or 8800),
+                pipeline=args.get("pipeline"))
         except (ValueError, OSError) as exc:
             return {"status": "error", "error": str(exc),
                     "kinds": SCAFFOLD_KINDS}
@@ -370,8 +380,14 @@ def _importable(manifest, module):
         holder = root
     else:
         return
+    # Appended, never put first: an app's folder can hold vendored copies of
+    # the lab's packages (Aether/DNLAAS, Aether/IAC), and put first it made
+    # every later `import DNLAAS` in this host get Aether's copy -- the
+    # dnlaas app's own domain then failed to load, and the builder judged
+    # specs with a stale DNLAAS (2026-12-07). The app's own module is still
+    # found; a package the host already resolves stays the origin.
     if holder not in sys.path:
-        sys.path.insert(0, holder)
+        sys.path.append(holder)
 
 
 def _app_config(manifest):

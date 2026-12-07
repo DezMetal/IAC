@@ -1,0 +1,166 @@
+<div class="ib" id="ib">
+  <div class="ib-modes" role="tablist" aria-label="What to build">
+    <button class="ib-mode" role="tab" data-view="pipelines" aria-selected="true">Pipelines</button>
+    <button class="ib-mode" role="tab" data-view="apps" aria-selected="false">IAC Apps</button>
+    <button class="ib-mode" role="tab" data-view="agents" aria-selected="false">Agents</button>
+    <button class="ib-mode" role="tab" data-view="ops" aria-selected="false">Operations</button>
+    <span class="ib-modes-end dss-status" id="ib-reg"><span class="dss-dot dss-dot--warning"></span> reading the registry</span>
+  </div>
+
+  <!-- Pipelines: the node canvas -->
+  <section class="ib-view ib-studio" data-view="pipelines">
+    <div class="ib-toolbar dss-card">
+      <div class="ib-tgroup">
+        <select class="dss-select ib-pick" id="pl-pick" aria-label="Open a pipeline"><option value="">Open a pipeline…</option></select>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-new">New</button>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-import">Import file</button>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-export">Export file</button>
+        <input type="file" id="pl-file" accept=".json,application/json" hidden>
+      </div>
+      <div class="ib-tgroup">
+        <span class="ib-name" id="pl-name">unsaved</span>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-save">Save</button>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-saveas">Save as…</button>
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-asapp">Save as IAC App…</button>
+      </div>
+      <div class="ib-tgroup">
+        <button class="dss-button dss-button--secondary dss-button--sm" id="pl-validate">Validate</button>
+        <button class="dss-button dss-button--sm" id="pl-run">Run</button>
+      </div>
+      <span class="ib-toolbar-end dss-status" id="pl-state"></span>
+    </div>
+    <div class="ib-work">
+      <aside class="ib-side dss-card" aria-label="Operations">
+        <h2 class="ib-title">Operations</h2>
+        <input class="dss-input ib-search" id="op-search" type="search" placeholder="Find an operation" aria-label="Find an operation">
+        <div class="ib-oplist" id="op-list"><p class="ib-hint">Click an operation to add it as a step.</p></div>
+      </aside>
+      <div class="ib-stage-card dss-card dss-card--notch">
+        <div class="ib-canvas" id="canvas" tabindex="0" aria-label="Pipeline canvas">
+          <svg class="ib-wires" id="wires" aria-hidden="true"></svg>
+          <div class="ib-nodes" id="nodes"></div>
+          <p class="ib-empty ib-hint" id="canvas-empty">Add a step from Operations, or open a pipeline. Drag from a step's right-hand port to another step's left-hand port to put them in order.</p>
+        </div>
+      </div>
+      <aside class="ib-insp dss-card" aria-label="Inspector">
+        <h2 class="ib-title">Inspector</h2>
+        <div class="ib-tabs" role="tablist">
+          <button class="ib-tab" data-tab="step" aria-selected="true">Step</button>
+          <button class="ib-tab" data-tab="payload" aria-selected="false">Payload</button>
+          <button class="ib-tab" data-tab="config" aria-selected="false">Config</button>
+          <button class="ib-tab" data-tab="plan" aria-selected="false">Plan</button>
+          <button class="ib-tab" data-tab="run" aria-selected="false">Run</button>
+        </div>
+        <div class="ib-pane" data-tab="step" id="step-pane"><p class="ib-hint">Select a step to see and change its arguments.</p></div>
+        <div class="ib-pane" data-tab="payload" hidden>
+          <label class="dss-label" for="pl-payload">Data the pipeline starts with (JSON)</label>
+          <textarea class="dss-textarea ib-code" id="pl-payload" spellcheck="false">{}</textarea>
+        </div>
+        <div class="ib-pane" data-tab="config" hidden>
+          <label class="dss-label" for="pl-config">The pipeline's config block (JSON), passed to the runner as written</label>
+          <textarea class="dss-textarea ib-code" id="pl-config" spellcheck="false">{}</textarea>
+        </div>
+        <div class="ib-pane" data-tab="plan" hidden>
+          <p class="ib-hint">What Save and Run will send: the canvas compiled into IAC's plan format.</p>
+          <pre class="ib-code ib-pre" id="pl-plan"></pre>
+        </div>
+        <div class="ib-pane" data-tab="run" hidden>
+          <div id="run-out" class="ib-out"><p class="ib-hint">Run the pipeline to see each step's result here.</p></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- IAC Apps -->
+  <section class="ib-view ib-scroll" data-view="apps" hidden>
+    <div class="ib-page">
+      <div class="ib-cols">
+        <div>
+          <div class="ib-head">
+            <h2 class="ib-title">IAC Apps on this machine</h2>
+            <label class="ib-check"><input type="checkbox" id="apps-deep"> check each can run here</label>
+            <button class="dss-button dss-button--secondary dss-button--sm" id="apps-refresh">Refresh</button>
+          </div>
+          <p class="ib-lead">Every app IAC can find here, from its manifest. Run, stop, check or export one; what it returns shows under Result.</p>
+          <div id="apps-list" class="ib-appgrid"><p class="ib-hint">Reading the apps…</p></div>
+        </div>
+        <div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">New IAC App</h2>
+            <p class="ib-lead">Made by <code>apps.new</code>: a manifest, a domain, a CLI and, for a ui app, a DSS page, all runnable before you edit anything. A pipeline app is made from the canvas with Save as IAC App.</p>
+            <form id="apps-new"></form>
+          </div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">Result</h2>
+            <div id="apps-out" class="ib-out"><p class="ib-hint">What an action returned appears here.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Agents -->
+  <section class="ib-view ib-scroll" data-view="agents" hidden>
+    <div class="ib-page">
+      <div class="ib-cols">
+        <div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">Agent spec</h2>
+            <p class="ib-lead" id="ag-status">Checking whether DNLAAS is here…</p>
+            <div class="dss-field">
+              <label for="ag-host">Host folder (holds the host's config.json and personas/)</label>
+              <div class="ib-row">
+                <input class="dss-input" id="ag-host" placeholder="a folder on this machine">
+                <button class="dss-button dss-button--secondary dss-button--sm" id="ag-list">List agents</button>
+              </div>
+            </div>
+            <div id="ag-agents" class="ib-chips"></div>
+            <div class="dss-field">
+              <label for="ag-spec">The spec (JSON, dnet.agent/1)</label>
+              <textarea class="dss-textarea ib-code ib-tall" id="ag-spec" spellcheck="false"></textarea>
+            </div>
+            <div class="ib-row">
+              <button class="dss-button dss-button--secondary dss-button--sm" id="ag-check">Check</button>
+              <button class="dss-button dss-button--sm" id="ag-save">Save to host</button>
+              <label class="ib-check"><input type="checkbox" id="ag-overwrite"> replace an existing spec</label>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">DNLAAS's verdict</h2>
+            <div id="ag-out" class="ib-out"><p class="ib-hint">Check a spec to see every problem by field, against this host's live operations.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Operations: call any one -->
+  <section class="ib-view ib-scroll" data-view="ops" hidden>
+    <div class="ib-page">
+      <div class="ib-cols">
+        <div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">Call one operation</h2>
+            <p class="ib-lead">Any operation registered on this host, called through the registry exactly as a pipeline or an agent would call it.</p>
+            <div class="dss-field">
+              <label for="call-op">Operation</label>
+              <input class="dss-input" id="call-op" list="call-ops" placeholder="domain.operation">
+              <datalist id="call-ops"></datalist>
+            </div>
+            <p class="ib-hint" id="call-desc"></p>
+            <form id="call-form"></form>
+            <div class="ib-row"><button class="dss-button dss-button--sm" id="call-go">Call</button></div>
+          </div>
+        </div>
+        <div>
+          <div class="dss-card ib-panel">
+            <h2 class="ib-title">Result</h2>
+            <div id="call-out" class="ib-out"><p class="ib-hint">The operation's answer appears here.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>

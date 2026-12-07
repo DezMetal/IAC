@@ -89,6 +89,19 @@ def bootstrap(safe_mode=False, exclude=None):
 
     # 0. Register Core Operations
     core_schemas = {
+        "expect": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string", "description": "Dotted path into the payload; _last_result.data.x reads the step before"},
+                "equals": {"description": "Passes when the value equals this"},
+                "not_equals": {"description": "Passes when the value differs from this"},
+                "contains": {"description": "Passes when the value (text, list or object) contains this"},
+                "exists": {"type": "boolean", "description": "true (the default): the key is there; false: it is not"},
+                "truthy": {"type": "boolean", "description": "true: the value is truthy; false: falsy"},
+                "label": {"type": "string", "description": "What this check proves, in a few words"}
+            },
+            "required": ["key"]
+        },
         "push": {
             "type": "object",
             "properties": {
@@ -184,6 +197,9 @@ def bootstrap(safe_mode=False, exclude=None):
         ("drop", "Remove specific keys from the payload"),
         ("wait", "Pause execution for N milliseconds"),
         ("log", "Output a message to the console"),
+        ("expect", "Assert something about the payload (a dotted key equals, contains, "
+                   "exists or is truthy); every check lands in _checks, so a pipeline "
+                   "of steps and expects is a test"),
         ("noop", "Do nothing, successfully. For a step that has to exist but has "
                  "no work in it -- holding a place in a pipeline, or ending a run "
                  "deliberately rather than by failing")
@@ -713,7 +729,16 @@ def main():
         # few seconds of shutdown.
         cleanup_thread.join(timeout=15.0)
 
-        # Force terminate — Playwright sync threads can prevent clean exit
+        # Force terminate — Playwright sync threads can prevent clean exit.
+        # os._exit skips Python's shutdown, including flushing stdout: when
+        # output goes to a file or pipe (an IAC App's launcher log, any
+        # redirect) it is block-buffered, and the whole run's output was lost
+        # (2026-12-06). Flush first.
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except Exception:
+                pass
         os._exit(exit_code)
 
 if __name__ == "__main__":

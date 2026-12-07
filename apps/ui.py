@@ -5,9 +5,9 @@
 # Attribution is required on redistribution; the D-Net Lab name is not
 # licensed by Apache-2.0 (see TRADEMARKS.md).
 """
-The optional web GUI for a Cell App -- DSS, served by the app itself.
+The optional web GUI for an IAC App -- DSS, served by the app itself.
 
-A Cell App may declare a `ui` block in its manifest. If it does, it gets a
+An IAC App may declare a `ui` block in its manifest. If it does, it gets a
 browser interface that looks like every other D-Net Lab property, without
 writing any CSS and without the launcher rendering anything.
 
@@ -16,7 +16,7 @@ HOW IT DIVIDES
 * **The app** owns its own HTTP surface and its own fragment of markup. It
   already serves JSON; the GUI is the same data with a face.
 * **This module** serves the shell: `<head>`, DSS, the theme controller, a
-  header, and the mount point. One file, so every Cell App's GUI is
+  header, and the mount point. One file, so every IAC App's GUI is
   consistent by construction rather than by everyone remembering.
 * **The launcher** serves nothing. `apps.open` hands back a URL. A launcher
   that rendered app UIs would become the thing every app had to be written
@@ -97,9 +97,9 @@ def _nav(links):
     return '<nav class="cellapp-nav">%s</nav>' % items
 
 
-def shell(app, body="", links=(), subtitle="", scripts=(), eyebrow="Cell App",
+def shell(app, body="", links=(), subtitle="", scripts=(), eyebrow="IAC App",
           no_js="", layout="page", styles=()):
-    """The page every Cell App GUI is wrapped in.
+    """The page every IAC App GUI is wrapped in.
 
     `body` is the app's own markup. Everything around it comes from here, so a
     GUI written by one app looks like a GUI written by any other.
@@ -213,7 +213,7 @@ def shell(app, body="", links=(), subtitle="", scripts=(), eyebrow="Cell App",
 
   <footer class="cellapp-foot dss-bar dss-bar--bottom"
           style="padding-left:1.15rem; padding-right:1.15rem">
-    %(title)s &middot; a Cell App &middot;
+    %(title)s &middot; an IAC App &middot;
     <a href="https://lab.dnet.live">D-Net Lab</a>%(dss_note)s
   </footer>
 </div>
@@ -301,7 +301,7 @@ def _app_shell(app, body, links, subtitle, eyebrow, no_js, style_tag, warning,
         "style": style_tag,
         "header": "" if bare else (
             '<header class="dss-bar dss-bar--top cellapp-appbar">\n'
-            '  <h1 class="dss-display" title="%s · a Cell App · D-Net Lab%s">%s</h1>\n'
+            '  <h1 class="dss-display" title="%s · an IAC App · D-Net Lab%s">%s</h1>\n'
             '  <span class="dss-eyebrow">%s</span>\n'
             '  <nav class="cellapp-nav">%s\n'
             '    <button class="dss-icon-btn" type="button" data-dss-theme-toggle '

@@ -237,6 +237,23 @@ def check(manifest):
     return ready, findings
 
 
+def vendored(manifest_path):
+    """Whether this manifest sits in a vendored copy: a git submodule checkout,
+    whose `.git` is a FILE pointing into its host's repository. An origin's
+    `.git` is a directory. Checked from the app's folder up to the drive, so an
+    app nested inside a vendored copy counts as one too."""
+    folder = os.path.dirname(os.path.abspath(manifest_path))
+    while True:
+        if os.path.isfile(os.path.join(folder, ".git")):
+            return True
+        if os.path.isdir(os.path.join(folder, ".git")):
+            return False
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return False
+        folder = parent
+
+
 class Registry:
     """The Cell Apps on this machine."""
 
@@ -249,6 +266,7 @@ class Registry:
     def rebuild(self):
         self._apps = {}
         self._errors = []
+        self._copies = []
         # The same manifest can be reached through two roots -- CellApps/ is
         # named explicitly AND sits inside the lab root -- and finding it
         # twice is not a name clash. Without this it reported an app as
@@ -275,6 +293,21 @@ class Registry:
                     continue
                 if manifest.name in self._apps:
                     existing = self._apps[manifest.name].path
+                    # An origin and its vendored copies (Aether/DNLAAS,
+                    # DNet/DNLAAS) carry the same manifest: that is one app,
+                    # found again, not a clash. The origin is the app; the
+                    # copies are listed as copies. Two ORIGINS with one name
+                    # are still the error below.
+                    new_copy, old_copy = vendored(path), vendored(existing)
+                    if new_copy != old_copy:
+                        if old_copy:
+                            self._copies.append({"name": manifest.name, "path": existing,
+                                                 "origin": path})
+                            self._apps[manifest.name] = manifest
+                        else:
+                            self._copies.append({"name": manifest.name, "path": path,
+                                                 "origin": existing})
+                        continue
                     self._errors.append({
                         "path": path,
                         "error": "another app already uses the name %r (%s); "
@@ -299,6 +332,11 @@ class Registry:
     def errors(self):
         return list(self._errors)
 
+    def copies(self):
+        """Vendored copies of an app found beside its origin: not errors, and
+        not apps in their own right. Each is {name, path, origin}."""
+        return list(self._copies)
+
     def to_dict(self, deep=False):
         apps = []
         for manifest in self:
@@ -309,5 +347,5 @@ class Registry:
                 entry["findings"] = findings
             apps.append(entry)
         return {"count": len(apps), "roots": self.roots, "apps": apps,
-                "errors": self.errors(),
+                "errors": self.errors(), "copies": self.copies(),
                 "manifest_name": MANIFEST_NAME}

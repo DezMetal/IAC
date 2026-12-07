@@ -268,6 +268,14 @@ class Runner:
         if process.poll() is not None:
             state.pop(key, None)
             self._write(state)
+            # A command that runs to completion (a tool, a pipeline) and
+            # succeeds is finished, not failed: calling exit code 0 a crash
+            # would refuse every short pipeline app. A service that exits,
+            # or anything that exits non-zero, is still the failure it was.
+            if process.returncode == 0 and not spec.get("service"):
+                record.update(finished=True, exit_code=0,
+                              output=self.tail(log_path, 40))
+                return record
             raise RunError("%s exited immediately (code %s). Last output:\n%s"
                            % (key, process.returncode,
                               self.tail(log_path, 12) or "(nothing)"))

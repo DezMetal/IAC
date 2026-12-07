@@ -416,7 +416,10 @@ def test_runner():
         "summary": "sleeps", "version": "1",
         "commands": {
             "up": {"run": "time:sleep", "args": [], "service": True},
-            "dies": {"run": "sys:exit"},
+            # json.loads() with no argument raises: a real crash, exit 1.
+            # (It was sys:exit, which exits 0 -- a clean finish, not a death.)
+            "dies": {"run": "json:loads"},
+            "done": {"run": "gc:disable"},
         },
         "requires": {"cell": False},
     }, name="tiny")
@@ -445,6 +448,19 @@ def test_runner():
                "exited immediately" in str(exc), str(exc)[:90])
         ok("and it is not left in the state file",
            not any(e["key"] == "tiny:dies" for e in runner.status()))
+
+        # 2026-12-06: a run-to-completion command that succeeds is finished,
+        # not failed -- or every short pipeline app would be refused.
+        try:
+            record = runner.start(manifest, "done")
+            ok("a command that finishes cleanly is reported finished",
+               record.get("finished") is True and record.get("exit_code") == 0,
+               str(record)[:120])
+        except RunError as exc:
+            ok("a command that finishes cleanly is reported finished", False,
+               str(exc)[:120])
+        ok("and a finished command is not left running",
+           not any(e["key"] == "tiny:done" for e in runner.status()))
     finally:
         shutil.rmtree(root, ignore_errors=True)
         shutil.rmtree(state, ignore_errors=True)
@@ -637,6 +653,8 @@ def test_ui_and_scaffold():
         except ValueError as exc:
             ok("it refuses to overwrite", "already exists" in str(exc))
 
+        _pipeline_app(destination)
+
         for bad in ("Bad Name", "9lives", ""):
             try:
                 scaffold(bad, destination)
@@ -645,6 +663,65 @@ def test_ui_and_scaffold():
                 ok("rejects the name %r" % bad, True)
     finally:
         shutil.rmtree(destination, ignore_errors=True)
+
+
+def _pipeline_app(destination):
+    """Kind pipeline: the pipeline file is the app, and IAC's runner runs it
+    through the same launcher every other app uses."""
+    import time
+    from IAC.apps.runner import _alive
+    from IAC.apps.scaffold import PIPELINE_FILE, scaffold
+    plan = {"iac_version": "2.0", "data_payload": {"who": "an app"},
+            "config": {"output": "out/result.json"},
+            "plan": [{"op": "core.push",
+                      "args": {"payload_key": "out", "data": {"hi": "{{who}}"}}},
+                     {"op": "core.log", "args": {"message": "pipeline app ran"}}]}
+    result = scaffold("pipe-app", destination, kind="pipeline",
+                      summary="Says hi.", pipeline=plan)
+    root = result["path"]
+    ok("a pipeline app is its manifest, its pipeline and a README",
+       sorted(result["files"]) == sorted(["cellapp.json", PIPELINE_FILE, "README.md"]),
+       str(result["files"]))
+    ok("its pipeline is the one given, unchanged",
+       json.load(io.open(os.path.join(root, PIPELINE_FILE), encoding="utf-8")) == plan)
+    manifest = load(os.path.join(root, MANIFEST_NAME))
+    ok("its manifest is valid", manifest.valid, str(manifest.problems()))
+    ok("its one command hands the file to IAC's own command line",
+       manifest.commands.get("run", {}).get("run") == "IAC.iac:main")
+
+    for bad, why in (({"plan": "nope"}, "not a plan list"),
+                     ({"plan": [{"args": {}}]}, "a step with no op")):
+        try:
+            scaffold("bad-pipe", destination, kind="pipeline", pipeline=bad)
+            ok("an invalid pipeline makes no app (%s)" % why, False)
+        except ValueError:
+            ok("an invalid pipeline makes no app (%s)" % why,
+               not os.path.exists(os.path.join(destination, "bad_pipe")))
+    try:
+        scaffold("not-pipe", destination, kind="tool", pipeline=plan)
+        ok("a pipeline with another kind is refused", False)
+    except ValueError:
+        ok("a pipeline with another kind is refused", True)
+
+    state = tempfile.mkdtemp(prefix="apps-state-")
+    try:
+        runner = Runner(state_file=os.path.join(state, "running.json"),
+                        log_dir=os.path.join(state, "logs"))
+        record = runner.start(manifest, "run")
+        deadline = time.time() + 90
+        while not record.get("finished") and _alive(record["pid"]) and time.time() < deadline:
+            time.sleep(0.3)
+        # Judged by the result, not the log: a run with no registry still
+        # prints every step name, each one "Unregistered" (2026-12-06).
+        log = io.open(record["log"], encoding="utf-8", errors="replace").read()
+        out = os.path.join(root, "out", "result.json")
+        final = (json.load(io.open(out, encoding="utf-8")).get("final_payload")
+                 if os.path.isfile(out) else None) or {}
+        ok("it really runs through the launcher and does the work",
+           final.get("out") == {"hi": "an app"}, (str(final)[:200], log[-300:]))
+    finally:
+        runner.stop("pipe-app")
+        shutil.rmtree(state, ignore_errors=True)
 
 
 # ── app domains ───────────────────────────────────────────────────────────

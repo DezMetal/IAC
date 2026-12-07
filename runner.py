@@ -439,11 +439,14 @@ def _execute_steps(steps: list, payload: dict, config: dict, security_context: d
             "elapsed": round(elapsed, 3)
         })
 
-        payload["_last_result"] = copy.deepcopy(result) if isinstance(result, dict) else result
-        if isinstance(result, dict) and result.get("data") is not None:
-            payload["_output"] = result["data"]
-        elif isinstance(result, dict) and result.get("message"):
-            payload["_output"] = result["message"]
+        # An assertion observes; it must not change what it observes. Two
+        # expects in a row both read the step before them.
+        if op not in ("expect", "core.expect"):
+            payload["_last_result"] = copy.deepcopy(result) if isinstance(result, dict) else result
+            if isinstance(result, dict) and result.get("data") is not None:
+                payload["_output"] = result["data"]
+            elif isinstance(result, dict) and result.get("message"):
+                payload["_output"] = result["message"]
 
         print(f"{prefix}[{i+1}] {op} ({elapsed:.2f}s)")
 
@@ -549,7 +552,25 @@ def _execute_plan(envelope: dict, security_context: dict, resume: bool = False, 
         output["error"] = str(aborted)
         output["meta"]["aborted_at_step"] = aborted.index
 
+    # A pipeline with `expect` steps is a test, and a test with a failed check
+    # has failed, whether or not each check stopped the run. Without this a
+    # run whose every check failed still printed "Plan completed successfully".
+    checks = payload.get("_checks") if isinstance(payload.get("_checks"), list) else []
+    if checks:
+        failed = [c for c in checks if isinstance(c, dict) and not c.get("passed")]
+        output["meta"]["checks"] = {"passed": len(checks) - len(failed), "failed": len(failed)}
+        print(f"[CHECKS] {len(checks) - len(failed)} passed, {len(failed)} failed")
+        if failed and "error" not in output:
+            output["error"] = "%d of %d checks failed: %s" % (
+                len(failed), len(checks), "; ".join(str(c.get("label")) for c in failed[:5]))
+
     if output_path:
+        # A relative output resolves against where the run started -- for a
+        # pipeline IAC App, its own folder -- so its folder may not exist yet.
+        # Crashing here, after every step has run, would lose the whole result.
+        folder = os.path.dirname(output_path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(output, f, indent=4, default=str)
         print(f"[SYSTEM] Saved to {output_path}")
@@ -559,6 +580,14 @@ def _execute_plan(envelope: dict, security_context: dict, resume: bool = False, 
               f"Fix the cause and re-run with --resume to continue from there.")
 
     return output
+
+
+#: The bare operation names this runner answers itself when no registered
+#: operation has the name (`_fallback_execute` below). One list, read by
+#: anything that must judge a plan the way the runner will run it (the IAC
+#: Builder's validate); tests/test_runner_builtins.py holds it to the code.
+FALLBACK_OPS = frozenset({"push", "dump_payload", "pull", "merge", "set", "append",
+                          "parse_json", "drop", "wait", "log", "noop", "expect"})
 
 
 def _fallback_execute(op: str, args: dict, payload: dict, config: dict) -> dict:
@@ -682,7 +711,66 @@ def _fallback_execute(op: str, args: dict, payload: dict, config: dict) -> dict:
     if op == "noop":
         return {"status": "ok"}
 
+    if op == "expect":
+        return _expect(args, payload)
+
     return {"error": f"Unregistered operation: '{op}'", "status": "error"}
+
+
+_MISSING = object()
+
+
+def _expect(args: dict, payload: dict) -> dict:
+    """One assertion: what a test pipeline is made of.
+
+    `key` is a dotted path into the payload (`_last_result.data.ok` reads the
+    step just before). Give one of `equals`, `contains`, `exists`, `not_equals`
+    or `truthy`; none means `exists: true`. Every check is kept in the payload
+    under `_checks` (label, passed, saw), so the run's result file is the test
+    report. A failure is `status: error` with what was seen: mark the step
+    `on_error: abort` to stop there, or leave it to tally every failure.
+    """
+    key = str(args.get("key") or "").strip()
+    label = str(args.get("label") or key or "expect")
+    if not key:
+        # A check that cannot be read is a failed check, not a skipped one.
+        payload.setdefault("_checks", []).append({"label": label, "key": "", "expected": "a key",
+                                                  "passed": False, "saw": "(no key given)"})
+        return {"status": "error", "error": "expect needs 'key': a dotted path into the payload"}
+    seen = _MISSING
+    current = payload
+    for part in key.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif isinstance(current, (list, tuple)) and part.lstrip("-").isdigit()                 and -len(current) <= int(part) < len(current):
+            current = current[int(part)]
+        else:
+            break
+    else:
+        seen = current
+    present = seen is not _MISSING
+    if "equals" in args:
+        passed, want = present and seen == args["equals"], "equals %s" % json.dumps(args["equals"], default=str)
+    elif "not_equals" in args:
+        passed, want = present and seen != args["not_equals"], "differs from %s" % json.dumps(args["not_equals"], default=str)
+    elif "contains" in args:
+        needle = args["contains"]
+        try:
+            passed = present and (needle in seen if not isinstance(seen, str) else str(needle) in seen)
+        except TypeError:
+            passed = False
+        want = "contains %s" % json.dumps(needle, default=str)
+    elif "truthy" in args:
+        passed, want = present and bool(seen) == bool(args["truthy"]), ("is truthy" if args["truthy"] else "is falsy")
+    else:
+        wanted = args.get("exists", True)
+        passed, want = present == bool(wanted), ("exists" if wanted else "is absent")
+    shown = "(absent)" if not present else json.dumps(seen, default=str)[:300]
+    record = {"label": label, "key": key, "expected": want, "passed": bool(passed), "saw": shown}
+    payload.setdefault("_checks", []).append(record)
+    if passed:
+        return {"status": "ok", "message": "PASS %s: %s %s" % (label, key, want)}
+    return {"status": "error", "error": "FAIL %s: expected %s %s, saw %s" % (label, key, want, shown)}
 
 
 def execute_from_cli():
