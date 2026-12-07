@@ -423,6 +423,13 @@ def bootstrap(safe_mode=False, exclude=None):
             except ImportError:
                 from apps_ops import register_apps_operations
             register_apps_operations(registry)
+            # Interface components and pages (ui.*): read-only, beside apps.*
+            # because the providers ARE apps (a manifest's `components`).
+            try:
+                from .ui_ops import register_ui_operations
+            except ImportError:
+                from ui_ops import register_ui_operations
+            register_ui_operations(registry)
         except Exception as e:
             # Any failure, not only ImportError: an optional domain must never
             # take the host down with it. Catching ImportError alone let a

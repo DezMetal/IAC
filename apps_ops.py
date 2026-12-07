@@ -269,14 +269,19 @@ def build_domain(config=None):
 
     @apps.op("new",
              "Create a new IAC App: a manifest plus a service, a tool, a "
-             "DSS-styled GUI, or a pipeline run by IAC's runner",
+             "DSS-styled GUI, a pipeline run by IAC's runner, or a page of "
+             "registered components bound to IAC operations",
              {"name": {"type": "string",
                        "description": "Lowercase id, e.g. 'note-taker'."},
               "kind": {"type": "string",
-                       "description": "service | ui | tool | pipeline. 'ui' "
-                                      "adds a web GUI styled by DSS; 'pipeline' "
-                                      "makes an app whose one command runs "
-                                      "'pipeline' through IAC's runner."},
+                       "description": "service | ui | tool | pipeline | page. "
+                                      "'ui' adds a web GUI styled by DSS; "
+                                      "'pipeline' makes an app whose one command "
+                                      "runs 'pipeline' through IAC's runner; "
+                                      "'page' serves 'page' (it must pass ui.check)."},
+              "page": {"type": "object",
+                       "description": "For kind 'page': the page.json object "
+                                      "(ui.components lists what it may use)."},
               "pipeline": {"type": "object",
                            "description": "For kind 'pipeline': the pipeline "
                                           "(an object with a 'plan' list). "
@@ -305,7 +310,7 @@ def build_domain(config=None):
                 title=args.get("title"), summary=args.get("summary"),
                 needs_cell=bool(args.get("needs_cell")),
                 port=int(args.get("port") or 8800),
-                pipeline=args.get("pipeline"))
+                pipeline=args.get("pipeline"), page=args.get("page"))
         except (ValueError, OSError) as exc:
             return {"status": "error", "error": str(exc),
                     "kinds": SCAFFOLD_KINDS}

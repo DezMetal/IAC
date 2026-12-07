@@ -40,7 +40,7 @@ _TOOL_ID_OK = re.compile(r"^[a-z][a-z0-9_-]{0,40}$")
 _KNOWN = {
     "cellapp", "name", "title", "summary", "version", "domain", "register",
     "commands", "requires", "config", "compute", "homepage", "author",
-    "icon", "tags", "ui", "tools", "data", "local", "terms",
+    "icon", "tags", "ui", "tools", "data", "local", "terms", "components",
 }
 
 #: The version line of a terms file: "Version 1.0 · 7 December 2026".
@@ -177,6 +177,19 @@ class Manifest:
                 "status": block.get("status"),
                 "list": ([dict(i) for i in items if isinstance(i, dict)]
                          if isinstance(items, list) else [])}
+
+    @property
+    def components_path(self):
+        """The app's component catalog (`components`, a JSON file relative to
+        the app), or None. An app that declares one is a component PROVIDER:
+        its components can be put on any IAC App's page (apps/components.py)."""
+        value = self.data.get("components")
+        if not isinstance(value, str) or not value.strip() or not self.root:
+            return None
+        rel = value.strip().replace("\\", "/")
+        if rel.startswith("/") or ".." in rel.split("/"):
+            return None
+        return os.path.join(self.root, *rel.split("/"))
 
     @property
     def terms(self):
@@ -316,6 +329,14 @@ class Manifest:
             issues.append("unknown capabilities %s; known: %s"
                           % (", ".join(unknown_caps),
                              ", ".join(sorted(KNOWN_CAPABILITIES))))
+
+        if "components" in self.data:
+            path = self.components_path
+            if not path:
+                issues.append("'components' must be a path inside the app to its "
+                              "component catalog, e.g. \"components.json\"")
+            elif not os.path.isfile(path):
+                issues.append("'components' names %s, which does not exist" % path)
 
         if "terms" in self.data:
             terms = self.terms

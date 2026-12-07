@@ -36,7 +36,7 @@ import json
 import os
 import re
 
-__all__ = ["scaffold", "SCAFFOLD_KINDS", "PIPELINE_FILE"]
+__all__ = ["scaffold", "SCAFFOLD_KINDS", "PIPELINE_FILE", "PAGE_FILE"]
 
 #: What a new app can start as. Deliberately few: these are starting points,
 #: not a framework of options to choose between.
@@ -45,7 +45,13 @@ SCAFFOLD_KINDS = {
     "ui": "a service plus a DSS-styled web GUI",
     "tool": "a command-line tool with an IAC domain, no server",
     "pipeline": "an IAC pipeline (pipeline.json) run by IAC's own runner; no code",
+    "page": "a page (page.json) of registered components bound to IAC operations, "
+            "served by IAC's page server; no code",
 }
+
+#: The file a page app's one command serves (apps/page_server.py). Like a
+#: pipeline app, the app is its file: there is no app code to drift from it.
+PAGE_FILE = "page.json"
 
 #: The file a pipeline app's one command runs. IAC's runner reads it; the app
 #: has no code of its own, so there is no second way to run a pipeline.
@@ -97,6 +103,15 @@ def _manifest(name, title, summary, kind, needs_cell, port):
         # pipeline carries its own `config`.
         data["commands"]["run"] = {"run": "IAC.iac:main",
                                    "args": [PIPELINE_FILE]}
+        del data["config"]
+        return data
+    if kind == "page":
+        # Served by IAC's own page server from the app's folder; the page
+        # can call the operations it names and no others (apps/page.py).
+        data["commands"]["serve"] = {"run": "IAC.apps.page_server:main",
+                                     "args": [PAGE_FILE, "--port", str(port)],
+                                     "service": True, "port": port}
+        data["ui"] = {"route": "/", "command": "serve", "title": title}
         del data["config"]
         return data
     if kind == "tool":
@@ -366,6 +381,21 @@ change it on the canvas.
 '''
 
 
+_PAGE_README = '''# %(title)s
+
+%(summary)s
+
+An IAC App of kind page: `page.json` is the whole app, a page made of the
+interface components this host's providers register (`ui.components`), each
+bound to IAC operations. Its one command, `serve`, hands the file to IAC's
+page server on port %(port)s. The page can call the operations it names and no
+others. Open it in the IAC Builder to change it; `ui.check` says whether it
+passes.
+
+    python3 -m IAC.apps run %(name)s
+'''
+
+
 _APP = '''"""%(title)s -- the command line.
 
 `check` reports readiness; add your own subcommands beside it. Keep this and
@@ -430,7 +460,7 @@ same behaviour.
 
 
 def scaffold(name, directory, kind="service", title=None, summary=None,
-             needs_cell=False, port=8800, pipeline=None):
+             needs_cell=False, port=8800, pipeline=None, page=None):
     """Create a new Cell App. Returns what was written.
 
     Raises `ValueError` with a usable sentence rather than writing a partial
@@ -459,6 +489,21 @@ def scaffold(name, directory, kind="service", title=None, summary=None,
         if not valid:
             raise ValueError("the pipeline is not valid, so no app was made: %s"
                              % "; ".join(str(e) for e in errors[:5]))
+
+    if page is not None and kind != "page":
+        raise ValueError("a page was given, but kind is %r; use kind 'page' "
+                         "to make it an app" % kind)
+    if kind == "page":
+        if not isinstance(page, dict):
+            raise ValueError("a page app needs its page: a page.json object made of "
+                             "registered components (ui.components lists them)")
+        from IAC.apps import components, page as page_mod
+        found, _ = components.providers()
+        verdict = page_mod.check(page, found)
+        if not verdict["passed"]:
+            raise ValueError("the page does not pass its check, so no app was made: %s"
+                             % "; ".join("%s: %s" % (p["where"], p["message"])
+                                         for p in verdict["problems"][:5]))
 
     # The DIRECTORY is the module name, not the app name. An app may
     # sensibly be called "note-taker", and Python cannot import a hyphen --
@@ -499,6 +544,13 @@ def scaffold(name, directory, kind="service", title=None, summary=None,
                 "module": None,
                 "next": ("python3 -m IAC.apps run %s -- runs %s through IAC's "
                          "runner." % (name, PIPELINE_FILE))}
+    if kind == "page":
+        write(PAGE_FILE, json.dumps(page, indent=2, ensure_ascii=False) + "\n")
+        write("README.md", _PAGE_README % fields)
+        return {"app": name, "path": root, "kind": kind, "files": written,
+                "module": None,
+                "next": ("python3 -m IAC.apps run %s -- serves %s on port %s."
+                         % (name, PAGE_FILE, port))}
     write("__init__.py", '"""%s"""\n' % summary)
     write("app.py", _APP % fields)
     write("iac_domain.py", _DOMAIN % fields)
