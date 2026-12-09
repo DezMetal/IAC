@@ -95,12 +95,18 @@ def _excluded(name):
     return name.endswith(_EXCLUDE_SUFFIXES)
 
 
-def export_app(manifest, out_path=None, include_config=False):
+def export_app(manifest, out_path=None, include_config=False, include_local=True):
     """Write a `.cellapp` for this app. Returns the path.
 
     `include_config` exists for moving an app between two of your own machines
     and defaults off. It is reported in the bundle's metadata, so an importer
     can see that one came with a config rather than discovering it.
+
+    `include_local=False` leaves out the folders the manifest calls `local`
+    (this machine's own data). A program delivered to a client is the program
+    only: the client's data is theirs, starts clean on a fresh install and is
+    fetched there, and the maker's own working data never ships (operator,
+    2026-12-09). Moving an app between your own machines keeps the default.
     """
     if not manifest.root or not os.path.isdir(manifest.root):
         raise ValueError("app %r has no directory to export" % manifest.name)
@@ -116,11 +122,16 @@ def export_app(manifest, out_path=None, include_config=False):
     if declared:
         configs.add(declared)
 
+    local_dirs = set() if include_local else {str(d).strip("/\\") for d in (manifest.local or [])}
+
     def filter_entry(info):
         parts = info.name.split("/")
         base = parts[-1]
         if len(parts) > 1 and parts[1] in _EXCLUDE_ROOT_DIRS:
             skipped.append(info.name)
+            return None
+        if len(parts) > 1 and parts[1] in local_dirs:
+            skipped.append(info.name + " (this machine's data, not carried)")
             return None
         for part in parts[1:]:
             if _excluded(part):
@@ -145,6 +156,7 @@ def export_app(manifest, out_path=None, include_config=False):
             "title": manifest.title,
             "exported_at": time.time(),
             "includes_config": bool(include_config),
+            "includes_local": bool(include_local),
             "requires": manifest.requires,
             "note": ("Configs and models are not carried. Run the app's setup "
                      "after importing." if not include_config else
