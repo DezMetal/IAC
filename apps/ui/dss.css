@@ -668,25 +668,27 @@ select option, select optgroup {
   --dss-accent-ink: #00658f;
   --dss-accent-weak: rgba(0, 162, 232, 0.16);
 
-  /* Very low tint + hard blur: the panel should look like wet glass
-     laid on the scene, not a white card sitting above it. */
-  --dss-surface-tint: rgba(255, 255, 255, 0.5);
+  /* Vapor, never white: every surface is sky-tinted glass laid on the scene.
+     Even the gloss highlight is aqua-tinted, because services also fill glass
+     cards and sheets with it (operator, 2026-12-10: "there should never be any white or uncolored
+     anything"; the earlier values were 50-95% white and read as white cards). */
+  --dss-surface-tint: rgba(178, 230, 255, 0.42);
   --dss-surface-sheen: linear-gradient(170deg,
-                        rgba(255, 255, 255, 0.95) 0%,
-                        rgba(255, 255, 255, 0.34) 44%,
-                        rgba(168, 226, 255, 0.2) 45%,
-                        rgba(255, 255, 255, 0.55) 100%);
-  --dss-surface-solid: rgba(255, 255, 255, 0.9);
+                        rgba(236, 251, 255, 0.78) 0%,
+                        rgba(172, 228, 255, 0.34) 44%,
+                        rgba(120, 205, 245, 0.22) 45%,
+                        rgba(160, 230, 250, 0.4) 100%);
+  --dss-surface-solid: rgba(196, 236, 255, 0.9);
 
   --dss-ink: #04202f;
   --dss-ink-soft: #14465f;
   --dss-ink-faint: #3d7290;
 
-  --dss-rule: rgba(255, 255, 255, 0.85);
+  --dss-rule: rgba(190, 240, 255, 0.85);
   --dss-rule-strong: rgba(0, 162, 232, 0.45);
   --dss-rule-soft: rgba(0, 120, 180, 0.1);
 
-  --dss-gloss: rgba(255, 255, 255, 0.97);
+  --dss-gloss: rgba(222, 247, 255, 0.95);
   --dss-glow:        drop-shadow(0 0 14px rgba(0, 229, 255, 0.5));
   --dss-glow-strong: drop-shadow(0 0 28px rgba(0, 229, 255, 0.75));
   --dss-elevation:
