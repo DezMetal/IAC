@@ -41,6 +41,7 @@ _KNOWN = {
     "cellapp", "name", "title", "summary", "version", "domain", "register",
     "commands", "requires", "config", "compute", "homepage", "author",
     "icon", "tags", "ui", "tools", "data", "local", "terms", "components",
+    "mcp",
 }
 
 #: The version line of a terms file: "Version 1.0 · 7 December 2026".
@@ -177,6 +178,23 @@ class Manifest:
                 "status": block.get("status"),
                 "list": ([dict(i) for i in items if isinstance(i, dict)]
                          if isinstance(items, list) else [])}
+
+    @property
+    def mcp(self):
+        """What this app offers an MCP client through IAC's bridge, or None.
+
+        `{"reads": [names or globs], "writes": [names]}`, operations of the
+        app's own domain (`mcp_bridge.py`, `DNetLab/MCP-STANDARD.md`). A read
+        is served only if the operation itself declares `readonly`; a write
+        only if it is named here outright. Nothing else is reachable.
+        """
+        block = self.data.get("mcp")
+        if not isinstance(block, dict):
+            return None
+        def names(key):
+            value = block.get(key)
+            return [str(n).strip() for n in value if str(n).strip()] if isinstance(value, list) else []
+        return {"reads": names("reads"), "writes": names("writes")}
 
     @property
     def components_path(self):
@@ -361,6 +379,7 @@ class Manifest:
 
         issues.extend(self._tools_problems())
         issues.extend(self._data_problems())
+        issues.extend(self._mcp_problems())
 
         mode = self.compute_mode
         if mode and mode not in ("home", "local", "prefer-local"):
@@ -427,6 +446,31 @@ class Manifest:
                            "starting with \"/\"" % (i, page))
         return out
 
+    def _mcp_problems(self):
+        raw = self.data.get("mcp")
+        if raw is None:
+            return []
+        if not isinstance(raw, dict):
+            return ["'mcp' must be an object, e.g. {\"reads\": [\"weave.boards\"], "
+                    "\"writes\": []}"]
+        out = []
+        if not self.domain or not self.register:
+            out.append("'mcp' offers operations, but the app declares no 'domain' and "
+                       "'register', so it has none to offer")
+        for key in ("reads", "writes"):
+            value = raw.get(key, [])
+            if not isinstance(value, list) or not all(isinstance(n, str) for n in value):
+                out.append("'mcp' %s must be a list of operation names" % key)
+        for name in raw.get("writes") or []:
+            if isinstance(name, str) and any(c in name for c in "*?["):
+                out.append("'mcp' write %r is a pattern; a write is named outright, "
+                           "never matched" % name)
+        extra = sorted(k for k in raw if k not in ("reads", "writes"))
+        if extra:
+            out.append("'mcp' has keys IAC does not read: %s (it reads reads, writes)"
+                       % ", ".join(extra))
+        return out
+
     def _data_problems(self):
         raw = self.data.get("data")
         if raw is None:
@@ -479,6 +523,7 @@ class Manifest:
             "ui": self.ui, "ui_url": self.ui_url(),
             "tools": self.tools, "tool_urls": self.tool_urls(),
             "data": self.data_sources, "local": self.local, "terms": self.terms,
+            "mcp": self.mcp,
             "root": self.root, "path": self.path,
             "valid": self.valid, "problems": self.problems(),
             "unknown_keys": self.unknown_keys(),

@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 D-Net Lab <https://lab.dnet.live>
+#
+# Part of IAC (Integrated Agent Core), created and maintained by D-Net Lab.
+# Attribution is required on redistribution; the D-Net Lab name is not
+# licensed by Apache-2.0 (see TRADEMARKS.md).
+"""
+The IAC bridge: an IAC App's operations, served to an MCP client.
+
+WHY THIS EXISTS
+---------------
+Into the lab, MCP was already solved: a host turns an MCP server's tools into
+ordinary operations (Aether's `mcp_client.py`), found by `iac.search` on need.
+Out of the lab, nothing did it, so every MCP server the lab offered was
+written by hand, each its own way. That is a second mechanism every time.
+This is the one way out (`DNetLab/MCP-STANDARD.md`, draft).
+
+THE SURFACE IS FIXED, NEVER ONE TOOL PER OPERATION
+--------------------------------------------------
+An MCP client loads every listed tool's schema into the model's context, every
+turn. IAC solved that bulk on the way in; the bridge keeps it solved on the way
+out. It lists three tools, whatever the app offers:
+
+    find      what fits a goal, among the operations this app offers
+    describe  one operation's schema, and whether it reads or writes
+    call      run one operation; the reply is sanitized like any IAC payload
+
+WHAT IS REACHABLE IS THE APP'S OWN DECLARATION
+----------------------------------------------
+An app says what it offers in its manifest:
+
+    "mcp": {"reads": ["weave.boards", "weave.board*"], "writes": []}
+
+A read is served only when the operation itself declares `readonly` (its
+owner's word that running it changes nothing); a manifest cannot turn a write
+into a read by listing it there. A write is served only when it is named
+outright under `writes`. Everything else is refused, by name, with the reason.
+The bridge holds no list of its own: the manifest and the operations are the
+whole of it.
+
+OFFLINE, ON THIS MACHINE, AND THE INSTANCE IS NAMED
+---------------------------------------------------
+This is the stdio half: the app's domain is registered in this process, as
+`apps.domains` does, so none of the app has to be running and no account is
+needed. The handshake names the app and the folder it was loaded from, so a
+client never has to guess which install it reached. The hosted half (D-Net
+LIVE) is the same surface over HTTP and is not built.
+
+    python3 -m IAC.mcp_bridge --app weave
+    python3 IAC/mcp_bridge.py --app weave --root C:/path/to/apps
+
+stdout carries the protocol and nothing else: anything an app prints while it
+loads or runs goes to stderr.
+"""
+
+import argparse
+import copy
+import fnmatch
+import json
+import os
+import sys
+
+if __package__ in (None, ""):
+    # Run as a file: make the IAC package importable from the lab root.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    __package__ = "IAC"
+
+from IAC.registry import OperationRegistry  # noqa: E402
+from IAC import sanitizer  # noqa: E402
+
+__all__ = ["Bridge", "HostBridge", "TOOLS", "main"]
+
+SERVER_NAME = "iac-bridge"
+SERVER_VERSION = "0.1.0"
+#: Newest first; a client asking for one of these gets it back.
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+#: A reply longer than this is cut, and says so. Large enough for a board or
+#: a list; small enough that one call cannot flood a model's context.
+MAX_REPLY_CHARS = 20000
+#: The payload cap handed to the sanitizer, in bytes.
+MAX_PAYLOAD_BYTES = 256 * 1024
+
+TOOLS = [
+    {
+        "name": "find",
+        "description": ("Find operations this app offers that fit a goal, in plain words. "
+                        "Guidance, not a plan: it matches wording. Then describe one, then call it."),
+        "inputSchema": {"type": "object",
+                        "properties": {"goal": {"type": "string", "description": "What you are trying to do"},
+                                       "limit": {"type": "integer", "description": "Most results", "default": 6}},
+                        "required": ["goal"]},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "describe",
+        "description": "One operation's arguments, what it does, and whether it reads or writes.",
+        "inputSchema": {"type": "object",
+                        "properties": {"op": {"type": "string", "description": "The operation, e.g. weave.boards"}},
+                        "required": ["op"]},
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "call",
+        "description": ("Run one operation this app offers, with its arguments. Reads always; "
+                        "writes only those the app names. The reply is trimmed to stay small."),
+        "inputSchema": {"type": "object",
+                        "properties": {"op": {"type": "string", "description": "The operation to run"},
+                                       "args": {"type": "object", "description": "Its arguments, as describe lists them"}},
+                        "required": ["op"]},
+        "annotations": {"readOnlyHint": False, "openWorldHint": False},
+    },
+]
+
+
+class _Offered:
+    """A registry view holding only what the app offers, for `discover.suggest`."""
+
+    def __init__(self, ops):
+        self._ops = ops
+
+    def list_operations(self, domain=None):
+        return [op for op in self._ops if not domain or op.get("domain") == domain]
+
+
+class Bridge:
+    """One app's offer, answered over MCP. `handle` takes and gives JSON-RPC dicts."""
+
+    def __init__(self, registry, app, title="", root="", domain="", reads=None, writes=None,
+                 load_error=""):
+        self.registry = registry
+        self.app = app
+        self.title = title or app
+        self.root = root
+        self.domain = domain
+        self.load_error = load_error
+        self.caller = "an MCP client"
+        #: Set by the registration (--caller): who speaks through this bridge.
+        #: When set, the client's self-reported name is not used.
+        self.fixed_caller = ""
+        self.reads, self.writes, self.refused = self._resolve(reads or [], writes or [])
+
+    # -- what is offered ---------------------------------------------------
+
+    def _own_ops(self):
+        ops = {}
+        for spec in self.registry.list_operations():
+            if self.domain and spec.get("domain") != self.domain:
+                continue
+            ops[spec["op"]] = spec
+        return ops
+
+    def _resolve(self, reads, writes):
+        """(reads, writes, refused) as {op: spec} / {op: why}.
+
+        A read must be declared readonly by the operation itself; a write must
+        be named exactly. A name that matches nothing is reported, never
+        silently dropped."""
+        own = self._own_ops()
+        got_reads, got_writes, refused = {}, {}, {}
+        for pattern in reads:
+            matched = [name for name in own if fnmatch.fnmatchcase(name, pattern)]
+            if not matched:
+                refused[pattern] = "the app offers it as a read, but it has no such operation"
+            for name in matched:
+                if own[name].get("readonly"):
+                    got_reads[name] = own[name]
+                elif name not in writes:
+                    refused[name] = ("the app offers it as a read, but the operation does not "
+                                     "declare itself readonly, so it may write")
+        for name in writes:
+            if name in own:
+                got_writes[name] = own[name]
+            else:
+                refused[name] = "the app offers it as a write, but it has no such operation"
+        return got_reads, got_writes, refused
+
+    def kind(self, op):
+        if op in self.reads:
+            return "read"
+        if op in self.writes:
+            return "write"
+        return None
+
+    def _spec(self, op):
+        return self.reads.get(op) or self.writes.get(op)
+
+    def _not_offered(self, op):
+        if op in self.refused:
+            return "%s is not offered: %s." % (op, self.refused[op])
+        if op in self._own_ops():
+            return ("%s is not offered: %s does not name it in its MCP offer, so it cannot be "
+                    "reached from here." % (op, self.app))
+        return "%s is not an operation %s offers. Use find to see what it does offer." % (op, self.app)
+
+    def instructions(self):
+        where = self.root or "an unknown folder"
+        if self.load_error:
+            return ("IAC bridge for %s (%s). It could not load: %s. Nothing is offered."
+                    % (self.app, where, self.load_error))
+        return ("IAC bridge for the IAC App %s (%s), loaded from %s on this machine, offline. "
+                "It offers %d read(s) and %d write(s). Use find with a goal, describe an operation, "
+                "then call it." % (self.title, self.app, where, len(self.reads), len(self.writes)))
+
+    # -- the three tools -----------------------------------------------------
+
+    def find(self, args):
+        goal = str((args or {}).get("goal") or "").strip()
+        if not goal:
+            return _text("find needs a goal: say what you are trying to do."), True
+        try:
+            limit = max(1, min(int((args or {}).get("limit") or 6), 20))
+        except (TypeError, ValueError):
+            limit = 6
+        try:
+            from IAC.discover import suggest
+        except ImportError:  # pragma: no cover
+            from discover import suggest
+        offered = [dict(spec) for spec in list(self.reads.values()) + list(self.writes.values())]
+        found = suggest(goal, _Offered(offered), limit=limit)
+        rows = [{"op": item["op"], "kind": self.kind(item["op"]), "description": item["description"],
+                 "args": item["args"]} for item in found.get("operations") or []]
+        if not rows:
+            # Few operations, plain words: list them all rather than nothing.
+            rows = [{"op": spec["op"], "kind": self.kind(spec["op"]),
+                     "description": spec.get("description", ""),
+                     "args": list((spec.get("parameters") or {}).get("properties") or {})}
+                    for spec in offered][:limit]
+            note = "Nothing matched those words; these are what %s offers." % self.app
+        else:
+            note = "Matched on wording, in no order. You decide what the task needs."
+        return _json({"app": self.app, "goal": goal, "operations": rows, "note": note}), False
+
+    def describe(self, args):
+        op = str((args or {}).get("op") or "").strip()
+        spec = self._spec(op)
+        if not spec:
+            return _text(self._not_offered(op)), True
+        return _json({"op": op, "kind": self.kind(op), "description": spec.get("description", ""),
+                      "parameters": spec.get("parameters") or {"type": "object", "properties": {}},
+                      "app": self.app, "from": self.root}), False
+
+    def call(self, args):
+        op = str((args or {}).get("op") or "").strip()
+        call_args = (args or {}).get("args") or {}
+        if not isinstance(call_args, dict):
+            return _text("call's args must be an object."), True
+        spec = self._spec(op)
+        if not spec:
+            return _text(self._not_offered(op)), True
+        required = (spec.get("parameters") or {}).get("required") or []
+        missing = [name for name in required if name not in call_args]
+        if missing:
+            return _text("%s needs %s. Describe it to see its arguments."
+                         % (op, ", ".join(missing))), True
+        context = {"source": "mcp", "source_trusted": False, "via": SERVER_NAME,
+                   "caller": self.caller, "mcp_kind": self.kind(op)}
+        try:
+            result = self._execute(op, copy.deepcopy(call_args), context)
+        except Exception as exc:  # the registry already guards; this is the last net
+            result = {"status": "error", "error": "%s: %s" % (type(exc).__name__, exc)}
+        failed = isinstance(result, dict) and (result.get("status") == "error" or
+                                               (result.get("error") and result.get("status") != "ok"))
+        return _json(sanitize(result)), bool(failed)
+
+    def _execute(self, op, args, context):
+        return self.registry.execute(op, args, context)
+
+    def ready(self):
+        """None when the bridge can answer now; otherwise why not, in words."""
+        return None
+
+    # -- JSON-RPC ------------------------------------------------------------
+
+    def handle(self, message):
+        """One request or notification in; its response out (None for a notification)."""
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            return _error(None, -32600, "not a JSON-RPC 2.0 message")
+        method = message.get("method")
+        mid = message.get("id")
+        params = message.get("params") or {}
+        if mid is None:
+            return None  # notifications (initialized, cancelled) need no answer
+        if method == "initialize":
+            asked = str(params.get("protocolVersion") or "")
+            info = params.get("clientInfo") or {}
+            # WHO SPEAKS IS THE REGISTRATION'S WORD, NOT THE CLIENT'S LABEL.
+            # The first live test (2026-12-12) came through as
+            # `local-agent-mode-aether`: the name a client gave the
+            # connection, not the entity speaking. A registration that says
+            # --caller names the speaker; clientInfo is only the fallback.
+            if self.fixed_caller:
+                self.caller = "mcp:%s" % self.fixed_caller
+            elif info.get("name"):
+                self.caller = "mcp:%s" % str(info.get("name"))[:60]
+            return _result(mid, {
+                "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": SERVER_NAME, "title": "IAC bridge: %s" % self.title,
+                               "version": SERVER_VERSION},
+                "instructions": self.instructions(),
+            })
+        if method == "ping":
+            return _result(mid, {})
+        if method == "tools/list":
+            return _result(mid, {"tools": copy.deepcopy(TOOLS)})
+        if method == "tools/call":
+            name = params.get("name")
+            handler = {"find": self.find, "describe": self.describe, "call": self.call}.get(name)
+            if handler is None:
+                return _error(mid, -32602, "unknown tool %r: this bridge has find, describe and call" % name)
+            why_not = self.ready()
+            if why_not:
+                return _result(mid, {"content": [_text(why_not)], "isError": True})
+            content, is_error = handler(params.get("arguments") or {})
+            return _result(mid, {"content": [content], "isError": is_error})
+        return _error(mid, -32601, "method %r is not served here" % method)
+
+    # -- building one --------------------------------------------------------
+
+    @classmethod
+    def for_app(cls, name, roots=None):
+        """Load one IAC App's domain in this process and read its MCP offer."""
+        from IAC import apps_ops
+
+        config = {"roots": roots} if roots else None
+        apps = apps_ops.get_registry(config, refresh=True)
+        manifest = apps.get(name)
+        registry = _OwnRegistry()
+        if manifest is None:
+            return cls(registry, name, load_error="no IAC App named %r on this machine" % name)
+        offer = manifest.mcp
+        if offer is None:
+            return cls(registry, manifest.name, manifest.title, manifest.root, manifest.domain,
+                       load_error="its manifest makes no 'mcp' offer")
+        landed, failed = apps_ops.register_app_domains(registry, config, app=manifest.name)
+        error = failed.get(manifest.name, "") if failed else ""
+        if not error and manifest.name not in (landed or {}):
+            error = "it declares no domain to register"
+        return cls(registry, manifest.name, manifest.title, manifest.root, manifest.domain,
+                   offer["reads"], offer["writes"], load_error=error)
+
+
+class HostBridge(Bridge):
+    """Pass-through to a RUNNING host's offer (Aether first), over its loopback IAC routes.
+
+    The operator, 2026-12-12: "the skill/connector will allow client programs
+    *you, Claude*, to directly interface with Aether (when shes running;)."
+
+    The host decides what it offers (`GET /api/iac/offer`) and runs only that
+    (`POST /api/iac/offer/call`); the bridge applies the same rules on its side
+    (reads must declare readonly, writes must be named), so either one alone
+    refuses what is not offered. The offer is read again on every tool call:
+    the host can start, stop or change its offer while the client stays
+    connected. When nothing answers, the reply says so at once; nothing waits
+    on a host that is not there."""
+
+    #: Seconds to reach the host at all. Loopback answers in milliseconds or
+    #: refuses at once; this only bounds a host that is wedged.
+    CONNECT_TIMEOUT = 3.0
+    #: Seconds a call may take. A line said to Aether's agent is a turn of
+    #: hers, which waits out a turn she is in (up to 60s) and may use her
+    #: tools; a read may wait 20s for the next line.
+    CALL_TIMEOUT = 300.0
+
+    def __init__(self, url, label="the host"):
+        self.url = str(url or "").rstrip("/")
+        self.label = label or "the host"
+        self.reads, self.writes, self.refused, self.agent = {}, {}, {}, ""
+        super().__init__(None, label.lower() if label else "host", title=label,
+                         root=self.url)
+        self._why_not = None
+
+    def _get(self, path, timeout):
+        import urllib.request
+        with urllib.request.urlopen(self.url + path, timeout=timeout) as reply:
+            return json.loads(reply.read().decode("utf-8"))
+
+    def _post(self, path, body, timeout):
+        import urllib.error
+        import urllib.request
+        request = urllib.request.Request(self.url + path, data=json.dumps(body).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as reply:
+                return json.loads(reply.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:   # a refusal is an answer: read it
+            try:
+                return json.loads(exc.read().decode("utf-8"))
+            except Exception:
+                return {"status": "error", "error": "%s answered %s" % (self.label, exc.code)}
+
+    def _not_running(self, exc=None):
+        return ("%s isn't running: nothing answered at %s%s. Start %s, then ask again."
+                % (self.label, self.url, " (%s)" % exc if exc else "", self.label))
+
+    def _refresh(self):
+        """Read the host's offer now. Sets reads/writes/refused, or why not."""
+        try:
+            offer = self._get("/api/iac/offer", self.CONNECT_TIMEOUT)
+        except Exception as exc:
+            reason = getattr(exc, "reason", None) or exc
+            if getattr(exc, "code", None) == 404:
+                self._why_not = ("%s is running at %s but offers nothing to MCP clients "
+                                 "(it has no /api/iac/offer)." % (self.label, self.url))
+            else:
+                self._why_not = self._not_running(type(reason).__name__)
+            self.reads, self.writes, self.refused = {}, {}, {}
+            return False
+        specs = {o.get("op"): o for o in offer.get("operations") or [] if isinstance(o, dict)}
+        reads, writes, refused = {}, {}, {}
+        for name in offer.get("reads") or []:
+            if specs.get(name, {}).get("readonly"):
+                reads[name] = specs[name]
+            else:
+                refused[name] = "offered as a read, but it does not declare itself readonly"
+        for name in offer.get("writes") or []:
+            if name in specs:
+                writes[name] = specs[name]
+        self.reads, self.writes, self.refused = reads, writes, refused
+        self.agent = str(offer.get("agent") or "")
+        self._why_not = None
+        return True
+
+    def _own_ops(self):
+        return dict(self.reads, **self.writes)
+
+    def ready(self):
+        self._refresh()
+        return self._why_not
+
+    def _execute(self, op, args, context):
+        try:
+            return self._post("/api/iac/offer/call",
+                              {"op": op, "args": args, "caller": context.get("caller")},
+                              self.CALL_TIMEOUT)
+        except Exception as exc:
+            reason = getattr(exc, "reason", None) or exc
+            return {"status": "error", "error": self._not_running(type(reason).__name__)}
+
+    def instructions(self):
+        if not self._refresh():
+            return ("IAC bridge to %s at %s on this machine (pass-through to a running host). %s "
+                    "Use find, describe and call once it is up." % (self.label, self.url, self._why_not))
+        agent = (" Its agent here is %s." % self.agent) if getattr(self, "agent", "") else ""
+        return ("IAC bridge to %s, running at %s on this machine (pass-through).%s It offers %d read(s) "
+                "and %d write(s). Use find with a goal, describe an operation, then call it. What you "
+                "say goes out under your own name; whether anyone answers is theirs to decide."
+                % (self.label, self.url, agent, len(self.reads), len(self.writes)))
+
+
+class _OwnRegistry(OperationRegistry):
+    """The bridge's own registry: only the app's domain, never the process-wide one."""
+
+    def __new__(cls):
+        obj = object.__new__(cls)
+        obj._ops = {}
+        obj._aliases = {}
+        return obj
+
+
+def sanitize(result):
+    """A result made safe to hand a model: heavy keys dropped, size capped."""
+    try:
+        payload = {"result": copy.deepcopy(result)}
+    except Exception:
+        payload = {"result": str(result)}
+    sanitizer.sanitize_payload(payload, max_bytes=MAX_PAYLOAD_BYTES)
+    if isinstance(payload["result"], dict):
+        sanitizer.sanitize_step_result(payload["result"])
+    return payload["result"]
+
+
+def _text(text):
+    return {"type": "text", "text": str(text)}
+
+
+def _json(value):
+    try:
+        text = json.dumps(value, ensure_ascii=False, indent=1, default=str)
+    except Exception:
+        text = str(value)
+    if len(text) > MAX_REPLY_CHARS:
+        text = (text[:MAX_REPLY_CHARS] +
+                "\n[cut: %d of %d characters shown]" % (MAX_REPLY_CHARS, len(text)))
+    return _text(text)
+
+
+def _result(mid, result):
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def _error(mid, code, message):
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
+
+
+def serve(bridge, stdin, stdout):
+    """Newline-delimited JSON-RPC until stdin closes."""
+    for raw in stdin:
+        line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else raw.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            reply = _error(None, -32700, "not JSON")
+        else:
+            try:
+                reply = bridge.handle(message)
+            except Exception as exc:  # one bad request never ends the session
+                reply = _error(message.get("id") if isinstance(message, dict) else None,
+                               -32603, "%s: %s" % (type(exc).__name__, exc))
+        if reply is not None:
+            stdout.write((json.dumps(reply, ensure_ascii=False) + "\n").encode("utf-8"))
+            stdout.flush()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Serve one IAC App's MCP offer over stdio.")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--app", help="the IAC App's name, e.g. weave (loaded in this process)")
+    target.add_argument("--host", help="a running host's address, e.g. http://127.0.0.1:5050 "
+                                       "(pass-through to what it offers)")
+    parser.add_argument("--name", default="", help="what to call the host, e.g. Aether")
+    parser.add_argument("--caller", default="", help="who speaks through this bridge, e.g. Claude; "
+                                                     "without it, the client's own label is used")
+    parser.add_argument("--root", action="append", help="where to look for apps (repeatable); "
+                                                        "the lab's default roots when left out")
+    parser.add_argument("--show", action="store_true", help="print what would be offered and exit")
+    args = parser.parse_args(argv)
+
+    # The protocol owns stdout. Whatever an app prints goes to stderr.
+    protocol_out = sys.stdout.buffer
+    sys.stdout = sys.stderr
+    if args.host:
+        bridge = HostBridge(args.host, args.name or "the host")
+    else:
+        bridge = Bridge.for_app(args.app, args.root)
+    caller = " ".join(str(args.caller or "").split())[:60]
+    if caller:
+        bridge.fixed_caller = caller
+        bridge.caller = "mcp:%s" % caller
+    if args.show:
+        sys.stderr.write(bridge.instructions() + "\n")
+        for op in sorted(bridge.reads):
+            sys.stderr.write("  read   %s\n" % op)
+        for op in sorted(bridge.writes):
+            sys.stderr.write("  write  %s\n" % op)
+        for op, why in sorted(bridge.refused.items()):
+            sys.stderr.write("  refused %s: %s\n" % (op, why))
+        return 1 if (bridge.load_error or bridge.ready()) else 0
+    serve(bridge, sys.stdin.buffer, protocol_out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

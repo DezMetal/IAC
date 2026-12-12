@@ -203,6 +203,21 @@ install; an update (`apps.import` with overwrite) never overwrites a file alread
 new ones, so updating an app can never replace what people made on that machine. The import reports
 `kept_local`. Added 2026-11-30, after a Kiosk update on a store's laptop would have done exactly that.
 
+## Offering operations to an MCP client (draft)
+
+An app with a `domain` and `register` can offer some of its operations to an MCP client through IAC's
+one bridge (`IAC/mcp_bridge.py`), never through a server of its own:
+
+```json
+"mcp": {"reads": ["weave.boards", "weave.board*"], "writes": []}
+```
+
+A read is served only when the operation itself declares `readonly`; a write only when it is named
+outright (no patterns). Everything else is refused by name. The client sees three tools, `find`,
+`describe` and `call`, however many operations are offered. `python3 -m IAC.mcp_bridge --app <name>
+--show` prints what would be offered and what was refused. The standard is a draft:
+`DNetLab/MCP-STANDARD.md`.
+
 ## An optional web GUI
 
 A Cell App may declare one:
