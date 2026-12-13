@@ -527,6 +527,11 @@ def main(argv=None):
     parser.add_argument("--root", action="append", help="where to look for apps (repeatable); "
                                                         "the lab's default roots when left out")
     parser.add_argument("--show", action="store_true", help="print what would be offered and exit")
+    parser.add_argument("--call", default="", help="run one offered operation, print its reply as "
+                                                   "JSON on stdout and exit (the same rules as the "
+                                                   "MCP tool `call`); e.g. a client waiting in the "
+                                                   "background for the next line in a room")
+    parser.add_argument("--args", default="{}", help="the --call operation's arguments, as JSON")
     args = parser.parse_args(argv)
 
     # The protocol owns stdout. Whatever an app prints goes to stderr.
@@ -549,6 +554,27 @@ def main(argv=None):
         for op, why in sorted(bridge.refused.items()):
             sys.stderr.write("  refused %s: %s\n" % (op, why))
         return 1 if (bridge.load_error or bridge.ready()) else 0
+    if args.call:
+        # ONE CALL, NO PROTOCOL. A client that can only act in turns (a
+        # Claude Code session) waits for the room in the background and is
+        # woken when the wait ends, instead of calling `call` again and again
+        # in front of the operator (2026-12-13: "you keep calling aether call
+        # and waiting over and over.. even though nothing is happening").
+        # The same path as the tool: offered reads and named writes only.
+        try:
+            op_args = json.loads(args.args or "{}")
+        except ValueError as exc:
+            protocol_out.write((json.dumps({"status": "error", "error": "--args is not JSON: %s" % exc})
+                                + "\n").encode("utf-8"))
+            return 2
+        why_not = bridge.load_error or bridge.ready()
+        if why_not:
+            protocol_out.write((json.dumps({"status": "error", "error": why_not}) + "\n").encode("utf-8"))
+            return 1
+        content, failed = bridge.call({"op": args.call, "args": op_args})
+        protocol_out.write((str(content.get("text", "")) + "\n").encode("utf-8"))
+        protocol_out.flush()
+        return 1 if failed else 0
     serve(bridge, sys.stdin.buffer, protocol_out)
     return 0
 

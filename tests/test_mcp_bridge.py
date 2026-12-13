@@ -403,6 +403,27 @@ def test_pass_through_when_the_host_is_not_running():
         s.close()
 
 
+
+def test_one_call_from_the_command_line_follows_the_same_rules():
+    """--call: one offered operation, its reply on stdout, then exit -- what a
+    turn-based client runs in the background to wait for the room (2026-12-13)."""
+    server, url = _stand_in()
+    try:
+        run = lambda *extra: subprocess.run(
+            [sys.executable, BRIDGE, "--host", url, "--name", "Aether", "--caller", "gate-test",
+             *extra], capture_output=True, text=True, timeout=60)
+        ok = run("--call", "talk.heard", "--args", '{"since": 0}')
+        assert ok.returncode == 0 and json.loads(ok.stdout)["data"]["lines"][0]["by"] == "Miku", ok
+        before = len(StandIn.calls)
+        refused = run("--call", "sys.exec", "--args", '{"command": "echo"}')
+        assert refused.returncode == 1 and "not" in refused.stdout, refused
+        assert len(StandIn.calls) == before, "a refused call reached the host"
+        bad = run("--call", "talk.heard", "--args", "not json")
+        assert bad.returncode == 2 and "not JSON" in bad.stdout, bad
+    finally:
+        server.shutdown()
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
