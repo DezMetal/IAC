@@ -58,6 +58,7 @@ import argparse
 import copy
 import fnmatch
 import json
+import time
 import os
 import sys
 
@@ -515,6 +516,51 @@ def serve(bridge, stdin, stdout):
             stdout.flush()
 
 
+def follow(bridge, op, op_args, out, rounds=None, pause=5.0):
+    """A seat in the room for a client that acts in turns.
+
+    A Claude Code session hears nothing between its turns. It runs this in
+    the background with a line watcher on its stdout, and each line someone
+    else says wakes it (2026-12-13, operator: "I can't tell if you are just
+    not getting the response or if you're only capable of interacting a
+    single volley"). The same offered read as the tool, again and again,
+    from where the last one ended: `since` is the previous `next_since`.
+    The caller's own lines are not printed; it knows what it said. A host
+    that goes away is said once per outage and waited for, never a crash.
+    """
+    args = dict(op_args or {})
+    args.setdefault("wait", 55)
+    me = str(getattr(bridge, "fixed_caller", "") or "").strip().lower()
+    down = ""
+    n = 0
+    while rounds is None or n < rounds:
+        n += 1
+        why_not = bridge.load_error or bridge.ready()
+        content, failed = ({"text": ""}, True) if why_not else bridge.call({"op": op, "args": args})
+        try:
+            reply = json.loads(content.get("text") or "{}")
+        except ValueError:
+            reply = {}
+        data = reply.get("data") if isinstance(reply, dict) else None
+        if why_not or failed or not isinstance(data, dict):
+            said = why_not or str(content.get("text") or "no reply")[:300]
+            if said != down:
+                out.write((json.dumps({"status": "error", "error": said}) + "\n").encode("utf-8"))
+                out.flush()
+                down = said
+            time.sleep(pause)
+            continue
+        down = ""
+        for line in data.get("lines") or []:
+            if isinstance(line, dict) and str(line.get("by", "")).strip().lower() == me and me:
+                continue
+            out.write((json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8"))
+            out.flush()
+        if data.get("next_since") is not None:
+            args["since"] = data["next_since"]
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Serve one IAC App's MCP offer over stdio.")
     target = parser.add_mutually_exclusive_group(required=True)
@@ -532,6 +578,10 @@ def main(argv=None):
                                                    "MCP tool `call`); e.g. a client waiting in the "
                                                    "background for the next line in a room")
     parser.add_argument("--args", default="{}", help="the --call operation's arguments, as JSON")
+    parser.add_argument("--follow", default="", help="keep reading one offered operation that answers "
+                                                     "with `lines` and `next_since` (e.g. talk.heard), "
+                                                     "printing each new line from anyone but the caller "
+                                                     "as one JSON line on stdout, until stopped")
     args = parser.parse_args(argv)
 
     # The protocol owns stdout. Whatever an app prints goes to stderr.
@@ -575,6 +625,14 @@ def main(argv=None):
         protocol_out.write((str(content.get("text", "")) + "\n").encode("utf-8"))
         protocol_out.flush()
         return 1 if failed else 0
+    if args.follow:
+        try:
+            op_args = json.loads(args.args or "{}")
+        except ValueError as exc:
+            protocol_out.write((json.dumps({"status": "error", "error": "--args is not JSON: %s" % exc})
+                                + "\n").encode("utf-8"))
+            return 2
+        return follow(bridge, args.follow, op_args, protocol_out)
     serve(bridge, sys.stdin.buffer, protocol_out)
     return 0
 

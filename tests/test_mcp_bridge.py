@@ -424,6 +424,33 @@ def test_one_call_from_the_command_line_follows_the_same_rules():
         server.shutdown()
 
 
+def test_following_the_room_prints_others_and_reads_on_from_the_last_line():
+    """--follow: a seat for a client that acts in turns. Each new line from
+    someone else is one JSON line; its own lines are not; each read starts
+    where the last ended; a host that is down is said once, not crashed on."""
+    import io
+    from IAC import mcp_bridge
+    server, url = _stand_in()
+    try:
+        for me, expect in (("gate-test", 2), ("Miku", 0)):
+            StandIn.calls = []
+            bridge = mcp_bridge.HostBridge(url, "Aether")
+            bridge.fixed_caller = me
+            out = io.BytesIO()
+            mcp_bridge.follow(bridge, "talk.heard", {"wait": 0}, out, rounds=2, pause=0)
+            lines = [json.loads(x) for x in out.getvalue().decode().splitlines()]
+            assert len(lines) == expect and all(x["by"] == "Miku" for x in lines), (me, lines)
+            heard = [c for c in StandIn.calls if c.get("op") == "talk.heard"]
+            assert heard and (heard[-1].get("args") or {}).get("since") == 1.0, heard
+    finally:
+        server.shutdown()
+    down = mcp_bridge.HostBridge("http://127.0.0.1:9", "Aether")
+    out = io.BytesIO()
+    mcp_bridge.follow(down, "talk.heard", {}, out, rounds=3, pause=0)
+    said = out.getvalue().decode().splitlines()
+    assert len(said) == 1 and "error" in json.loads(said[0]), said
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
