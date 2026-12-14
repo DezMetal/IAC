@@ -36,6 +36,7 @@ entry may name `../../etc/anything` and Python will happily write it.
 import io
 import json
 import os
+import shutil
 import tarfile
 import time
 
@@ -247,6 +248,63 @@ def _bundle_terms(path, manifest):
             "text": text}
 
 
+def _installed_local(target):
+    """The `local` folders the installed copy's manifest declares, before an update."""
+    try:
+        with open(os.path.join(target, MANIFEST_NAME), encoding="utf-8") as handle:
+            return [str(p) for p in json.load(handle).get("local") or []]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _machine_owned(rel_parts, local_dirs):
+    """True for a file an export never carries: this machine's own state, which
+    an update must leave where it is (data, configs, caches, logs, records)."""
+    if rel_parts[0] in _EXCLUDE_ROOT_DIRS or rel_parts[0] in local_dirs:
+        return True
+    if any(_excluded(part) for part in rel_parts):
+        return True
+    base = rel_parts[-1]
+    # A config's copies are this machine's too (the store's config.local.json.before-live).
+    return (base in _CONFIG_NAMES or base == TERMS_RECORD
+            or any(base.startswith(c + ".") for c in _CONFIG_NAMES))
+
+
+def _set_aside_dropped(target, destination, name, shipped, local_dirs):
+    """After an update, move the app's code files the new bundle no longer carries
+    out of the app, into `<destination>/.replaced/<name>-<time>/`.
+
+    Laying a bundle over the old folder left them in place, and a left-over file can
+    still be the one that runs. Measured 2026-12-14: after the Kiosk's grass edition
+    stopped carrying its own screens (they moved to the shared dispensary layer),
+    every store install updated in place kept release 16's services/grass/web/app.js,
+    which wins over the shared one, so releases 18-20's screen fixes never reached a
+    tablet. What an export never carries (this machine's data, configs, caches, logs,
+    terms records) is never touched; what is moved is kept, not deleted, and counted.
+    """
+    local_dirs = {str(d).strip("/\\").replace("\\", "/") for d in local_dirs}
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    aside = os.path.join(destination, ".replaced", "%s-%s" % (name, stamp))
+    count = 0
+    for dirpath, dirnames, files in os.walk(target):
+        rel_dir = os.path.relpath(dirpath, target).replace("\\", "/")
+        parts_dir = [] if rel_dir == "." else rel_dir.split("/")
+        if parts_dir and _machine_owned(parts_dir + ["-"], local_dirs):
+            dirnames[:] = []                             # a folder of this machine's own state
+            continue
+        for fname in files:
+            parts = parts_dir + [fname]
+            if _machine_owned(parts, local_dirs):
+                continue
+            if "%s/%s" % (name, "/".join(parts)) in shipped:
+                continue
+            dest = os.path.join(aside, *parts)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(os.path.join(dirpath, fname), dest)
+            count += 1
+    return {"count": count, "to": aside if count else None}
+
+
 def _terms_accepted(target, version):
     try:
         with open(os.path.join(target, TERMS_RECORD), encoding="utf-8") as handle:
@@ -298,6 +356,8 @@ def import_bundle(path, destination, overwrite=False, accepted=None):
                   "how": who.get("how") or "accepted on import"}
 
     os.makedirs(destination, exist_ok=True)
+    updating = os.path.isdir(target)
+    old_local = _installed_local(target) if updating else []
     # The app's own data on this machine (the manifest's `local` folders) is
     # never overwritten by an update: a file already there stays as it is; a
     # new one is added. Without this, updating an app replaced the records
@@ -314,6 +374,9 @@ def import_bundle(path, destination, overwrite=False, accepted=None):
                 kept += 1
                 continue
             tar.extract(member, destination)
+    replaced = (_set_aside_dropped(target, destination, name, {m.name for m in members},
+                                   set(old_local) | set(info["manifest"].get("local") or []))
+                if updating else {"count": 0, "to": None})
 
     manifest_path = os.path.join(target, MANIFEST_NAME)
     if not os.path.isfile(manifest_path):
@@ -329,6 +392,7 @@ def import_bundle(path, destination, overwrite=False, accepted=None):
                       if terms else None),
             "version": manifest.version,
             "refused_members": refused, "kept_local": kept,
+            "set_aside": replaced["count"], "set_aside_to": replaced["to"],
             "problems": manifest.problems(),
             "includes_config": bool((info.get("meta") or {}).get("includes_config")),
             # Say what really came: a bundle exported with --include-config

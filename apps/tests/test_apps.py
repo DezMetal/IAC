@@ -346,6 +346,38 @@ def test_local_data_survives_an_update():
            said["includes_config"] is True and said["next"].startswith("Its shared settings came with it"))
         ok("this machine's settings never travel, even with the config",
            not os.path.exists(os.path.join(into, "store-app", "config.local.json")))
+        # A release that stops carrying a code file (2026-12-14: the grass edition's old
+        # web/app.js stayed on every store install and kept winning over the shared screen).
+        os.makedirs(os.path.join(app, "web"), exist_ok=True)
+        with open(os.path.join(app, "web", "app.js"), "w", encoding="utf-8") as f:
+            f.write("old screen\n")
+        withscreen = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "v3b.cellapp"))
+        import_bundle(withscreen["path"], into, overwrite=True)
+        installed = os.path.join(into, "store-app")
+        with open(os.path.join(installed, "config.local.json"), "w", encoding="utf-8") as f:
+            f.write("{}")                                   # this machine's own settings
+        with open(os.path.join(installed, "config.local.json.before-live"), "w", encoding="utf-8") as f:
+            f.write("{}")                                   # and a copy of them made here
+        os.makedirs(os.path.join(installed, "cache"), exist_ok=True)
+        with open(os.path.join(installed, "cache", "tls.pem"), "w", encoding="utf-8") as f:
+            f.write("cert\n")
+        os.makedirs(os.path.join(installed, "logs"), exist_ok=True)
+        with open(os.path.join(installed, "logs", "kiosk.log"), "w", encoding="utf-8") as f:
+            f.write("log\n")
+        os.remove(os.path.join(app, "web", "app.js"))
+        dropped = export_app(load(os.path.join(app, MANIFEST_NAME)), os.path.join(out, "v3c.cellapp"))
+        said = import_bundle(dropped["path"], into, overwrite=True)
+        ok("an update removes a code file the release no longer carries",
+           not os.path.exists(os.path.join(installed, "web", "app.js")))
+        ok("what it removed is set aside, not deleted, and counted",
+           said["set_aside"] == 1 and os.path.isfile(os.path.join(said["set_aside_to"], "web", "app.js")))
+        ok("an update keeps this machine's data, settings, cache and logs",
+           os.path.isfile(rec) and os.path.isfile(os.path.join(installed, "config.local.json"))
+           and os.path.isfile(os.path.join(installed, "config.local.json.before-live"))
+           and os.path.isfile(os.path.join(installed, "config.json"))
+           and os.path.isfile(os.path.join(installed, "cache", "tls.pem"))
+           and os.path.isfile(os.path.join(installed, "logs", "kiosk.log")))
+        ok("the set-aside folder is outside the app", not said["set_aside_to"].startswith(installed + os.sep))
         for folder in (".dnetlab", ".claude"):
             os.makedirs(os.path.join(app, folder), exist_ok=True)
             with open(os.path.join(app, folder, "notes.md"), "w", encoding="utf-8") as f:

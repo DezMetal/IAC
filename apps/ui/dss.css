@@ -19,7 +19,8 @@
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── Tokens ─────────────────────────────────────────────────── */
-:root {
+:root,
+.dss-house {
   /* Type */
   --dss-font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --dss-font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, Menlo, monospace;
@@ -70,7 +71,8 @@
 
 /* ── Dark — the house default ───────────────────────────────── */
 :root,
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.dss-house {
   --dss-bg:          #0a0c10;
   --dss-bg-deep:     #05070a;
 
@@ -330,6 +332,37 @@ a:hover { color: var(--dss-accent); text-shadow: 0 0 10px var(--dss-accent-weak)
   height: 1.5px;
   background: var(--dss-iri);
   box-shadow: 0 0 12px rgba(0, 224, 255, 0.45);
+}
+
+/* ── House island — D-Net Lab's own identity inside any page ─────
+   A client's product wears the client's preset (a store in aero, a
+   salon in softclub). The few places that speak for D-Net Lab itself,
+   such as a "Powered by D-Net Lab" credit, wear the house look whatever
+   the page around them is: signal, dark, misty glass, cyan glow.
+   `.dss-house` re-declares the base and dark tokens on that one element,
+   so everything inside it (dss-eyebrow, dss-card, accent text) resolves
+   to Signal Glass. Operator, 2026-12-14: the kiosk's credit sheet "could
+   actually have our signal glass DSS".                                 */
+.dss-house {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  font-family: var(--dss-font-sans);
+  color: var(--dss-ink);
+  /* The house field as one value, for a surface whose own theme paints it
+     with higher specificity (a kiosk sheet panel): background: var(--dss-house-field). */
+  /* The same field as .dss-bg-grid (nebula washes over the 38px house grid),
+     sized to an element rather than a page. --dss-house-base is the colour under
+     it: the page background by default; a see-through tint makes it glass. */
+  --dss-house-field:
+    radial-gradient(ellipse 70% 120% at 6% 0%,   var(--dss-neb-1), transparent 62%) 0 0 / 100% 100% no-repeat,
+    radial-gradient(ellipse 60% 110% at 94% 100%, var(--dss-neb-2), transparent 62%) 0 0 / 100% 100% no-repeat,
+    radial-gradient(ellipse 55% 100% at 62% 12%,  var(--dss-neb-3), transparent 64%) 0 0 / 100% 100% no-repeat,
+    linear-gradient(var(--dss-rule-soft) 1px, transparent 1px) 0 0 / 38px 38px,
+    linear-gradient(90deg, var(--dss-rule-soft) 1px, transparent 1px) 0 0 / 38px 38px,
+    var(--dss-house-base, var(--dss-bg));
+  background: var(--dss-house-field);
+  color-scheme: dark;
 }
 
 /* ── Card — misty glass ─────────────────────────────────────────

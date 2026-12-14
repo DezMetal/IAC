@@ -279,6 +279,9 @@ def cmd_import(args):
     if result["refused_members"]:
         say("  %d bundle path(s) refused as unsafe"
             % result["refused_members"])
+    if result.get("set_aside"):
+        say("  %d file(s) this release no longer carries were moved out of the app, to %s"
+            % (result["set_aside"], result["set_aside_to"]))
     for problem in result["problems"]:
         say("  ! %s" % problem)
     say("")
