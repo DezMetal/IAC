@@ -301,6 +301,11 @@ class Bridge:
                       "parameters": spec.get("parameters") or {"type": "object", "properties": {}},
                       "app": self.app, "from": self.root, **self.facts(op)}), False
 
+    #: Operations whose reply is a program's input and not only a model's
+    #: reading (a plan to run), so it is never trimmed: a plan cut in the
+    #: middle writes half a file. Such an operation bounds its own reply.
+    whole = ()
+
     def call(self, args):
         op = str((args or {}).get("op") or "").strip()
         call_args = (args or {}).get("args") or {}
@@ -325,6 +330,8 @@ class Bridge:
             result = {"status": "error", "error": "%s: %s" % (type(exc).__name__, exc)}
         failed = isinstance(result, dict) and (result.get("status") == "error" or
                                                (result.get("error") and result.get("status") != "ok"))
+        if op in self.whole and not failed:
+            return _text(json.dumps(result, ensure_ascii=False, default=str)), False
         return _json(sanitize(result)), bool(failed)
 
     def _execute(self, op, args, context):
