@@ -548,5 +548,6 @@ def register_filesystem_operations(registry):
             domain="filesystem",
             description=desc,
             parameters=filesystem_schemas.get(op_name, {}),
-            handler=make_filesystem_handler(op_name)
+            handler=make_filesystem_handler(op_name),
+            readonly=op_name in ("list", "read", "grep"),
         )
