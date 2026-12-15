@@ -1,0 +1,88 @@
+/* workspace_view.css -- layout for workspace_view.js, the one workspace view.
+   Colours, type and surfaces are DSS's own (var(--dss-*)); nothing here
+   invents a colour. House web standards: balanced headings (§1), bold
+   lead-ins (§4a), sections close and cards apart with explicit gaps (§7),
+   standalone text on a tinted bar (§7a), cards that answer the cursor (§7b). */
+.wv-root { display: grid; gap: 1rem; min-width: 0; }
+.wv-root > * { min-width: 0; }
+.wv-root h2, .wv-h2, .wv-line, .wv-lead, .wv-summary-text { text-wrap: balance; }
+.wv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* summary bar: what is waiting, and the actions on all of it */
+.wv-summary { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; justify-content: space-between;
+  padding: .75rem 1rem; background: var(--dss-accent-weak, transparent); border: 1px solid var(--dss-rule, currentColor);
+  border-left: 2px solid var(--dss-accent, currentColor); border-radius: var(--dss-radius, 0); }
+.wv-summary-text { margin: 0; }
+.wv-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+
+/* standalone notes get a tinted bar, never bare text */
+.wv-bar-note, .wv-ask { margin: 0; padding: .8rem 1rem; background: var(--dss-accent-weak, transparent);
+  border: 1px solid var(--dss-rule, currentColor); border-left: 2px solid var(--dss-accent, currentColor); border-radius: var(--dss-radius, 0); }
+.wv-ask { border-left-color: var(--dss-warning, currentColor); display: grid; gap: .45rem; }
+.wv-requests { display: grid; gap: .75rem; }
+.wv-requests:empty { display: none; }
+
+/* pending: one card per run, cards apart */
+.wv-pending > div { display: grid; gap: 1.5rem; }
+.wv-group { padding: 1rem 1.15rem; display: grid; gap: .6rem; transition: transform .15s ease, border-color .15s ease; }
+.wv-group:hover { transform: translateY(-2px); border-color: var(--dss-accent, currentColor); }
+.wv-grouphead, .wv-filehead { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.wv-grow { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.wv-soft { color: var(--dss-ink-soft, inherit); font-size: .88rem; margin: 0; }
+.wv-line, .wv-lead { margin: 0; overflow-wrap: anywhere; }
+.wv-files { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr); }
+.wv-file { border-top: 1px solid var(--dss-rule, currentColor); padding-top: .6rem; }
+.wv-toggle { flex: 1 1 14rem; min-width: 0; display: flex; gap: .45rem; align-items: center; text-align: left; background: none; border: 0;
+  padding: .3rem 0; color: inherit; font: inherit; cursor: pointer; }
+.wv-toggle:hover .wv-path { text-decoration: underline; }
+.wv-chev::before { content: "\25BE"; display: inline-block; transition: transform .15s ease; }
+.wv-toggle[aria-expanded="false"] .wv-chev::before { transform: rotate(-90deg); }
+.wv-path { font-family: var(--dss-font-mono, monospace); font-size: .8rem; overflow-wrap: anywhere; }
+.wv-stat { font-family: var(--dss-font-mono, monospace); font-size: .72rem; }
+.wv-body { margin-top: .5rem; }
+
+/* diffs scroll inside their own box; they never widen the card or the page */
+.wv-group, .wv-body, .wv-files, .wv-file, .wv-grouphead, .wv-filehead { min-width: 0; max-width: 100%; }
+.wv-diff, .wv-sbs { margin: 0; padding: .6rem; max-width: 100%; max-height: 32rem; overflow: auto; background: var(--dss-bg-deep, transparent);
+  border: 1px solid var(--dss-rule, currentColor); border-radius: var(--dss-radius, 0); font-family: var(--dss-font-mono, monospace); font-size: .76rem; }
+.wv-l { display: block; white-space: pre; }
+.wv-sbs-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; }
+.wv-sbs-cell { white-space: pre; overflow: hidden; text-overflow: ellipsis; padding: 0 .3rem; }
+.wv-sbs-wide { grid-column: 1 / -1; }
+.wv-add { color: var(--dss-success, inherit); }
+.wv-del { color: var(--dss-error, inherit); }
+.wv-blank { opacity: .25; }
+.wv-hunk, .wv-meta { color: var(--dss-ink-faint, inherit); }
+.wv-warn { margin: 0 0 .5rem; color: var(--dss-warning, inherit); }
+.wv-tweak { display: grid; gap: .5rem; }
+.wv-editor { width: 100%; font-family: var(--dss-font-mono, monospace); font-size: .8rem; line-height: 1.45; resize: vertical; }
+
+/* folded sections: folders, kept versions */
+.wv-section { border-top: 1px solid var(--dss-rule, currentColor); padding-top: .75rem; display: grid; gap: .6rem; }
+.wv-section-head { display: flex; gap: .6rem; align-items: baseline; cursor: pointer; list-style: none; }
+.wv-section-head::-webkit-details-marker { display: none; }
+.wv-section-head::before { content: "\25BE"; display: inline-block; transition: transform .15s ease; }
+.wv-section:not([open]) > .wv-section-head::before { transform: rotate(-90deg); }
+.wv-h2 { font-size: 1rem; font-weight: 700; }
+.wv-count { color: var(--dss-accent, inherit); font-family: var(--dss-font-mono, monospace); font-size: .8rem; }
+.wv-tablewrap { overflow-x: auto; max-width: 100%; }
+.wv-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.wv-table th { text-align: left; font-weight: 600; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--dss-ink-faint, inherit); padding: .35rem .5rem; }
+.wv-table td { padding: .4rem .5rem; border-top: 1px solid var(--dss-rule, currentColor); vertical-align: middle; }
+.wv-table .dss-select { width: auto; min-width: 0; max-width: 11rem; }
+.wv-folder { min-width: 12rem; }
+.wv-sub { display: block; margin-top: .15rem; color: var(--dss-ink-soft, inherit); }
+.wv-missing { color: var(--dss-warning, inherit); }
+.wv-addroot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.wv-addroot .dss-input { flex: 1 1 18rem; min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wv-group, .wv-chev::before, .wv-section-head::before { transition: none; }
+  .wv-group:hover { transform: none; }
+}
+
+.wv-did { margin: .25rem 0 0; padding-left: 1.1rem; font-family: var(--dss-font-mono, monospace); font-size: .8rem; }
+.wv-said > summary { cursor: pointer; }
+.wv-place { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: .01em; text-wrap: balance; overflow-wrap: anywhere; }
+/* The job a change does, as its title (2026-11-21). */
+.wv-job { margin: .2rem 0 .35rem; font-weight: 600; font-size: 1.02rem; overflow-wrap: anywhere; }
