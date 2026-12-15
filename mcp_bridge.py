@@ -50,6 +50,20 @@ LIVE) is the same surface over HTTP and is not built.
     python3 -m IAC.mcp_bridge --app weave
     python3 IAC/mcp_bridge.py --app weave --root C:/path/to/apps
 
+AN APP THAT LEANS ON A HOST
+---------------------------
+Some apps name parts a host supplies (DNLAAS: the doctrine, the memory). Alone
+in this process they have none. `--with path/to/module.py` imports the module
+that supplies them first. The registration says so; the app and the bridge
+name no host. One that will not load is said in the handshake.
+
+A CLIENT MEETS THE OFFER BEFORE IT ASKS
+---------------------------------------
+Some clients never show a model the handshake's instructions, and every client
+shows it the tool list. So both name what is offered, and what the app is for
+(2026-12-15: a first-time client read "1 read(s) and 1 write(s)" and learned
+nothing from it).
+
 stdout carries the protocol and nothing else: anything an app prints while it
 loads or runs goes to stderr.
 """
@@ -79,6 +93,9 @@ PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 #: A reply longer than this is cut, and says so. Large enough for a board or
 #: a list; small enough that one call cannot flood a model's context.
 MAX_REPLY_CHARS = 20000
+#: Operations named in the handshake and in `find`'s description; the rest are
+#: counted. A client's context stays small whatever an app offers.
+MAX_NAMED_OPS = 12
 #: The payload cap handed to the sanitizer, in bytes.
 MAX_PAYLOAD_BYTES = 256 * 1024
 
@@ -128,13 +145,17 @@ class Bridge:
     """One app's offer, answered over MCP. `handle` takes and gives JSON-RPC dicts."""
 
     def __init__(self, registry, app, title="", root="", domain="", reads=None, writes=None,
-                 load_error=""):
+                 load_error="", about=""):
         self.registry = registry
         self.app = app
         self.title = title or app
         self.root = root
         self.domain = domain
         self.load_error = load_error
+        #: What the app is for, in its owner's words.
+        self.about = " ".join(str(about or "").split())
+        #: What `--with` could not load, in words; empty when nothing is missing.
+        self.without = ""
         self.caller = "an MCP client"
         #: Set by the registration (--caller): who speaks through this bridge.
         #: When set, the client's self-reported name is not used.
@@ -194,14 +215,45 @@ class Bridge:
                     "reached from here." % (op, self.app))
         return "%s is not an operation %s offers. Use find to see what it does offer." % (op, self.app)
 
+    def _offer_lines(self):
+        """The offer as a first-time client needs it: each name, its kind, its gist."""
+        rows = [(op, "read", spec) for op, spec in sorted(self.reads.items())]
+        rows += [(op, "write", spec) for op, spec in sorted(self.writes.items())]
+        out = []
+        for op, kind, spec in rows[:MAX_NAMED_OPS]:
+            gist = " ".join(str(spec.get("description") or "").split())
+            if len(gist) > 140:
+                gist = gist[:140].rsplit(" ", 1)[0] + "..."
+            out.append("- %s (%s)%s" % (op, kind, ": " + gist if gist else ""))
+        if len(rows) > MAX_NAMED_OPS:
+            out.append("- and %d more; find lists them by goal" % (len(rows) - MAX_NAMED_OPS))
+        return "\n".join(out)
+
+    def tools(self):
+        """The three tools, saying whose they are and what they reach."""
+        tools = copy.deepcopy(TOOLS)
+        names = sorted(self.reads) + sorted(self.writes)
+        for tool in tools:
+            tool["description"] = tool["description"].replace("this app", self.title)
+        if self.about:
+            tools[0]["description"] += " %s: %s" % (self.title, self.about)
+        if names:
+            more = len(names) - MAX_NAMED_OPS
+            tools[0]["description"] += " Offered: %s%s." % (
+                ", ".join(names[:MAX_NAMED_OPS]), " and %d more" % more if more > 0 else "")
+        return tools
+
     def instructions(self):
         where = self.root or "an unknown folder"
         if self.load_error:
             return ("IAC bridge for %s (%s). It could not load: %s. Nothing is offered."
                     % (self.app, where, self.load_error))
-        return ("IAC bridge for the IAC App %s (%s), loaded from %s on this machine, offline. "
+        return ("IAC bridge for the IAC App %s (%s), loaded from %s on this machine, offline.%s%s "
                 "It offers %d read(s) and %d write(s). Use find with a goal, describe an operation, "
-                "then call it." % (self.title, self.app, where, len(self.reads), len(self.writes)))
+                "then call it.\n%s" % (self.title, self.app, where,
+                                       " " + self.about if self.about else "",
+                                       " " + self.without if self.without else "",
+                                       len(self.reads), len(self.writes), self._offer_lines())).rstrip()
 
     # -- the three tools -----------------------------------------------------
 
@@ -255,7 +307,10 @@ class Bridge:
             return _text("%s needs %s. Describe it to see its arguments."
                          % (op, ", ".join(missing))), True
         context = {"source": "mcp", "source_trusted": False, "via": SERVER_NAME,
-                   "caller": self.caller, "mcp_kind": self.kind(op)}
+                   "caller": self.caller, "mcp_kind": self.kind(op),
+                   # Whose word the name is. A client may call itself anything,
+                   # so only a registration's name may stand for an entity.
+                   "caller_registered": bool(self.fixed_caller)}
         try:
             result = self._execute(op, copy.deepcopy(call_args), context)
         except Exception as exc:  # the registry already guards; this is the last net
@@ -304,7 +359,7 @@ class Bridge:
         if method == "ping":
             return _result(mid, {})
         if method == "tools/list":
-            return _result(mid, {"tools": copy.deepcopy(TOOLS)})
+            return _result(mid, {"tools": self.tools()})
         if method == "tools/call":
             name = params.get("name")
             handler = {"find": self.find, "describe": self.describe, "call": self.call}.get(name)
@@ -339,7 +394,8 @@ class Bridge:
         if not error and manifest.name not in (landed or {}):
             error = "it declares no domain to register"
         return cls(registry, manifest.name, manifest.title, manifest.root, manifest.domain,
-                   offer["reads"], offer["writes"], load_error=error)
+                   offer["reads"], offer["writes"], load_error=error,
+                   about=manifest.data.get("summary") or "")
 
 
 class HostBridge(Bridge):
@@ -364,13 +420,16 @@ class HostBridge(Bridge):
     #: tools; a read may wait 20s for the next line.
     CALL_TIMEOUT = 300.0
 
-    def __init__(self, url, label="the host"):
+    def __init__(self, url, label="the host", about=""):
         self.url = str(url or "").rstrip("/")
         self.label = label or "the host"
         self.reads, self.writes, self.refused, self.agent = {}, {}, {}, ""
         super().__init__(None, label.lower() if label else "host", title=label,
-                         root=self.url)
+                         root=self.url, about=about)
         self._why_not = None
+        #: The offer as the host last gave it, so a host that goes away
+        #: mid-session can still be described. Never called from.
+        self._last = ""
 
     def _get(self, path, timeout):
         import urllib.request
@@ -392,8 +451,12 @@ class HostBridge(Bridge):
                 return {"status": "error", "error": "%s answered %s" % (self.label, exc.code)}
 
     def _not_running(self, exc=None):
-        return ("%s isn't running: nothing answered at %s%s. Start %s, then ask again."
+        said = ("%s isn't running: nothing answered at %s%s. You cannot start it from here: ask the "
+                "person at this machine to start %s, then ask again. No reconnect is needed."
                 % (self.label, self.url, " (%s)" % exc if exc else "", self.label))
+        if self._last:
+            said += " When it last answered it offered:\n" + self._last
+        return said
 
     def _refresh(self):
         """Read the host's offer now. Sets reads/writes/refused, or why not."""
@@ -421,7 +484,15 @@ class HostBridge(Bridge):
         self.reads, self.writes, self.refused = reads, writes, refused
         self.agent = str(offer.get("agent") or "")
         self._why_not = None
+        self._last = self._offer_lines()
         return True
+
+    def tools(self):
+        self._refresh()
+        tools = super().tools()
+        if self._why_not:
+            tools[0]["description"] += " (%s was not answering when this list was made.)" % self.label
+        return tools
 
     def _own_ops(self):
         return dict(self.reads, **self.writes)
@@ -441,13 +512,15 @@ class HostBridge(Bridge):
 
     def instructions(self):
         if not self._refresh():
-            return ("IAC bridge to %s at %s on this machine (pass-through to a running host). %s "
-                    "Use find, describe and call once it is up." % (self.label, self.url, self._why_not))
+            return ("IAC bridge to %s at %s on this machine (pass-through to a running host).%s %s "
+                    "Use find, describe and call once it is up."
+                    % (self.label, self.url, " " + self.about if self.about else "", self._why_not))
         agent = (" Its agent here is %s." % self.agent) if getattr(self, "agent", "") else ""
-        return ("IAC bridge to %s, running at %s on this machine (pass-through).%s It offers %d read(s) "
+        return ("IAC bridge to %s, running at %s on this machine (pass-through).%s%s It offers %d read(s) "
                 "and %d write(s). Use find with a goal, describe an operation, then call it. What you "
-                "say goes out under your own name; whether anyone answers is theirs to decide."
-                % (self.label, self.url, agent, len(self.reads), len(self.writes)))
+                "say goes out under your own name; whether anyone answers is theirs to decide.\n%s"
+                % (self.label, self.url, " " + self.about if self.about else "", agent,
+                   len(self.reads), len(self.writes), self._offer_lines())).rstrip()
 
 
 class _OwnRegistry(OperationRegistry):
@@ -458,6 +531,27 @@ class _OwnRegistry(OperationRegistry):
         obj._ops = {}
         obj._aliases = {}
         return obj
+
+
+def load_parts(path):
+    """Import the module that supplies an app's host parts (`--with`).
+
+    Returns "" or, in words, why it is missing. Its folder goes LAST on the
+    path: a host that carries vendored copies must not shadow the originals
+    this process loads."""
+    import importlib
+    full = os.path.abspath(path)
+    name = os.path.splitext(os.path.basename(full))[0]
+    if not os.path.isfile(full):
+        return "Its host parts are missing: there is no %s." % path
+    folder = os.path.dirname(full)
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        importlib.import_module(name)
+    except Exception as exc:
+        return "Its host parts did not load (%s): %s: %s." % (path, type(exc).__name__, exc)
+    return ""
 
 
 def sanitize(result):
@@ -568,6 +662,10 @@ def main(argv=None):
     target.add_argument("--host", help="a running host's address, e.g. http://127.0.0.1:5050 "
                                        "(pass-through to what it offers)")
     parser.add_argument("--name", default="", help="what to call the host, e.g. Aether")
+    parser.add_argument("--about", default="", help="with --host: what the host is for, in one line, "
+                                                    "so a client knows even while it is down")
+    parser.add_argument("--with", dest="parts", default="", help="with --app: a module file that supplies "
+                                                                 "the parts the app asks a host for")
     parser.add_argument("--caller", default="", help="who speaks through this bridge, e.g. Claude; "
                                                      "without it, the client's own label is used")
     parser.add_argument("--root", action="append", help="where to look for apps (repeatable); "
@@ -588,9 +686,11 @@ def main(argv=None):
     protocol_out = sys.stdout.buffer
     sys.stdout = sys.stderr
     if args.host:
-        bridge = HostBridge(args.host, args.name or "the host")
+        bridge = HostBridge(args.host, args.name or "the host", args.about)
     else:
+        without = load_parts(args.parts) if args.parts else ""
         bridge = Bridge.for_app(args.app, args.root)
+        bridge.without = without
     caller = " ".join(str(args.caller or "").split())[:60]
     if caller:
         bridge.fixed_caller = caller

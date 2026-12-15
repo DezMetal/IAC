@@ -403,6 +403,46 @@ def test_pass_through_when_the_host_is_not_running():
         s.close()
 
 
+def test_a_host_that_is_down_still_says_what_it_is_for():
+    url = "http://127.0.0.1:%d" % _free_port()
+    s, init = _host_session(url, ("--about", "Talk with her and read the room."))
+    try:
+        assert "read the room" in init["instructions"], init["instructions"]
+        assert "ask the person at this machine" in init["instructions"]
+        listed = s.send("tools/list")["result"]["tools"]
+        assert "read the room" in listed[0]["description"]
+        assert "not answering" in listed[0]["description"]
+    finally:
+        s.close()
+
+
+def test_the_offer_is_named_before_a_client_asks():
+    """Some clients show a model only the tool list, never the instructions."""
+    from IAC.mcp_bridge import Bridge, MAX_NAMED_OPS
+    spec = {"description": "Boards. " * 40, "readonly": True}
+    class Reg:
+        def list_operations(self, domain=None):
+            return [dict(spec, op="x.op%02d" % i, domain="x") for i in range(20)]
+    bridge = Bridge(Reg(), "x", title="X", domain="x", reads=["x.*"], about="Holds boards.")
+    said, tools = bridge.instructions(), bridge.tools()
+    for text in (said, tools[0]["description"]):
+        assert "Holds boards." in text and "x.op00" in text and "8 more" in text, text
+        assert "x.op%02d" % MAX_NAMED_OPS not in text and len(text) < 3500
+    assert "this app" not in " ".join(t["description"] for t in tools)
+
+
+def test_host_parts_load_last_on_the_path_and_a_missing_one_is_said():
+    from pathlib import Path
+    from IAC.mcp_bridge import load_parts
+    tmp_path = Path(tempfile.mkdtemp(prefix="iac-parts-"))
+    (tmp_path / "zz_parts_ok.py").write_text("LOADED = True\n", encoding="utf-8")
+    (tmp_path / "zz_parts_bad.py").write_text("raise RuntimeError('no')\n", encoding="utf-8")
+    assert load_parts(str(tmp_path / "zz_parts_ok.py")) == ""
+    assert sys.path[-1] == str(tmp_path), "a host's vendored copies would shadow the originals"
+    assert "RuntimeError: no" in load_parts(str(tmp_path / "zz_parts_bad.py"))
+    assert "there is no" in load_parts(str(tmp_path / "gone.py"))
+
+
 
 def test_one_call_from_the_command_line_follows_the_same_rules():
     """--call: one offered operation, its reply on stdout, then exit -- what a
