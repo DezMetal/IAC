@@ -301,6 +301,98 @@ a:hover { color: var(--dss-accent); text-shadow: 0 0 10px var(--dss-accent-weak)
   .dss-deck--2up > * { flex-basis: 100%; }
 }
 
+/* ── Rows (v8.4.0) ───────────────────────────────────────────────
+   THE way a working screen shows a collection: things of one kind whose
+   content differs in length (projects, clients, sites, programs, log
+   entries). Every row is one height; a long title or line is cut with an
+   ellipsis, and the whole of it is in the part that opens. A grid of cards
+   sized to their content leaves a void beside every short one, and a grid
+   stretched to the tallest leaves the void inside it; rows have neither.
+
+     <ul class="dss-rows">
+       <li class="dss-row">
+         <details class="dss-row-body">
+           <summary class="dss-row-line">
+             <span class="dss-row-state">…</span>
+             <span class="dss-row-main"><strong>Title</strong>
+               <span class="dss-row-sub">one line</span></span>
+             <span class="dss-row-meta">2h ago</span>
+           </summary>
+           <div class="dss-row-more">everything else</div>
+         </details>
+         <div class="dss-row-actions">at most two buttons</div>
+       </li>
+     </ul>
+   A row with nothing to open uses <div class="dss-row-body"><div
+   class="dss-row-line">. `dss-rows--plain` drops the state column.   */
+.dss-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--dss-rule);
+  background-color: var(--dss-surface-tint);
+}
+.dss-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  padding: 0 1rem;
+  border-top: 1px solid var(--dss-rule-soft);
+  transition: background-color 0.15s ease;
+}
+.dss-row:first-child { border-top: 0; }
+.dss-row:hover, .dss-row:focus-within { background-color: var(--dss-accent-weak); }
+.dss-row-body { min-width: 0; }
+.dss-row-line {
+  display: grid;
+  grid-template-columns: 0.7rem 7.5rem minmax(0, 1fr) auto;
+  column-gap: 0.85rem;
+  align-items: center;
+  height: 3.75rem;
+  list-style: none;
+}
+.dss-rows--plain .dss-row-line { grid-template-columns: 0.7rem minmax(0, 1fr) auto; }
+.dss-row-line::-webkit-details-marker { display: none; }
+.dss-row-line::before { content: ""; color: var(--dss-ink-soft); font-size: 0.75rem; }
+summary.dss-row-line { cursor: pointer; }
+summary.dss-row-line::before { content: "\25B8"; transition: transform 0.15s ease; }
+details[open] > summary.dss-row-line::before { transform: rotate(90deg); }
+summary.dss-row-line:focus-visible { outline: 2px solid var(--dss-accent); outline-offset: -2px; }
+.dss-row-state { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dss-row-main { min-width: 0; display: grid; gap: 0.15rem; }
+.dss-row-main > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dss-row-main a { text-decoration: none; }
+.dss-row-main a:hover { color: var(--dss-accent); }
+.dss-row-sub { font-size: 0.84rem; color: var(--dss-ink-soft); }
+.dss-row-meta {
+  font-family: var(--dss-font-mono);
+  font-size: 0.74rem;
+  color: var(--dss-ink-soft);
+  white-space: nowrap;
+  text-align: right;
+}
+.dss-row-more { padding: 0.2rem 0 1.1rem 1.55rem; display: grid; gap: 0.8rem; min-width: 0; overflow-wrap: anywhere; }
+.dss-row-more > * { margin: 0; min-width: 0; max-width: 100%; }
+.dss-row-actions { display: flex; align-items: center; gap: 0.45rem; height: 3.75rem; }
+@media (max-width: 620px) {
+  .dss-row { grid-template-columns: minmax(0, 1fr); padding: 0 0.8rem; }
+  .dss-row-line, .dss-rows--plain .dss-row-line {
+    grid-template-columns: 0.7rem minmax(0, 1fr) auto;
+    height: auto;
+    min-height: 3.75rem;
+    padding: 0.6rem 0;
+    row-gap: 0.3rem;
+  }
+  .dss-row-state { grid-column: 2; grid-row: 2; }
+  .dss-row-main { grid-column: 2 / -1; grid-row: 1; }
+  .dss-row-meta { grid-column: 3; grid-row: 2; }
+  .dss-row-line::before { grid-row: 1; }
+  .dss-row-actions { height: auto; padding: 0 0 0.75rem 1.55rem; flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dss-row, summary.dss-row-line::before { transition: none; }
+}
+
 /* ── Typography ─────────────────────────────────────────────── */
 .dss-display {
   font-family: var(--dss-font-display);
