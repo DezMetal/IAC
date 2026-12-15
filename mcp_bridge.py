@@ -157,6 +157,8 @@ class Bridge:
         #: What `--with` could not load, in words; empty when nothing is missing.
         self.without = ""
         self.caller = "an MCP client"
+        #: The name a client's person sees; empty, the bridge names itself.
+        self.shown_as = ""
         #: Set by the registration (--caller): who speaks through this bridge.
         #: When set, the client's self-reported name is not used.
         self.fixed_caller = ""
@@ -203,6 +205,11 @@ class Bridge:
         if op in self.writes:
             return "write"
         return None
+
+    def facts(self, op):
+        """What else a client should know of `op` before calling it, as a dict
+        `find` and `describe` include. A host that charges says the price here."""
+        return {}
 
     def _spec(self, op):
         return self.reads.get(op) or self.writes.get(op)
@@ -272,12 +279,13 @@ class Bridge:
         offered = [dict(spec) for spec in list(self.reads.values()) + list(self.writes.values())]
         found = suggest(goal, _Offered(offered), limit=limit)
         rows = [{"op": item["op"], "kind": self.kind(item["op"]), "description": item["description"],
-                 "args": item["args"]} for item in found.get("operations") or []]
+                 "args": item["args"], **self.facts(item["op"])} for item in found.get("operations") or []]
         if not rows:
             # Few operations, plain words: list them all rather than nothing.
             rows = [{"op": spec["op"], "kind": self.kind(spec["op"]),
                      "description": spec.get("description", ""),
-                     "args": list((spec.get("parameters") or {}).get("properties") or {})}
+                     "args": list((spec.get("parameters") or {}).get("properties") or {}),
+                     **self.facts(spec["op"])}
                     for spec in offered][:limit]
             note = "Nothing matched those words; these are what %s offers." % self.app
         else:
@@ -291,7 +299,7 @@ class Bridge:
             return _text(self._not_offered(op)), True
         return _json({"op": op, "kind": self.kind(op), "description": spec.get("description", ""),
                       "parameters": spec.get("parameters") or {"type": "object", "properties": {}},
-                      "app": self.app, "from": self.root}), False
+                      "app": self.app, "from": self.root, **self.facts(op)}), False
 
     def call(self, args):
         op = str((args or {}).get("op") or "").strip()
@@ -352,7 +360,7 @@ class Bridge:
             return _result(mid, {
                 "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": SERVER_NAME, "title": "IAC bridge: %s" % self.title,
+                "serverInfo": {"name": SERVER_NAME, "title": self.shown_as or "IAC bridge: %s" % self.title,
                                "version": SERVER_VERSION},
                 "instructions": self.instructions(),
             })
