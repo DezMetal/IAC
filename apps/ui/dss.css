@@ -474,10 +474,11 @@ summary.dss-row-line:focus-visible { outline: 2px solid var(--dss-accent); outli
   border-radius: var(--dss-card-radius);
   filter: var(--dss-elevation);
   padding: 1.35rem 1.45rem;
-  background-color: var(--dss-surface-tint);
+  /* No live blur on the base card (2026-12-21): every blurred card is
+     redrawn on each scroll frame, and a page of them made dnet.live slow to
+     scroll. A denser tint keeps the look; .dss-card--glass still blurs. */
+  background-color: color-mix(in srgb, var(--dss-surface-solid) 78%, var(--dss-surface-tint));
   background-image: var(--dss-surface-sheen);
-  -webkit-backdrop-filter: var(--dss-glass);
-  backdrop-filter: var(--dss-glass);
   box-shadow: inset 0 1px 0 var(--dss-gloss),
               inset 0 -1px 0 rgba(255,255,255,0.05);
   transition: transform var(--dss-speed) var(--dss-ease),
