@@ -45,7 +45,7 @@
   --dss-radius: 4px;
   /* Rounds the two corners the notch does NOT cut. clip-path only removes
      the cut corners, so border-radius still shows on the others. */
-  --dss-card-radius: 0px;
+  --dss-card-radius: 14px;
   /* Card depth. A drop-shadow FILTER, because clip-path erases box-shadow.
      A filter also makes the card its own backdrop root, which disables
      backdrop-filter, so only presets without glass (eink) should set it. */
