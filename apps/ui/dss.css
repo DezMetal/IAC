@@ -330,8 +330,12 @@ a:hover { color: var(--dss-accent); text-shadow: 0 0 10px var(--dss-accent-weak)
   margin: 0;
   padding: 0;
   border: 1px solid var(--dss-rule);
-  background-color: var(--dss-surface-tint);
+  border-radius: var(--dss-card-radius);
+  /* A card's surface: a list is read, and the bare tint let the page's grid
+     show through every line of it (operator, 2026-12-22). */
+  background-color: color-mix(in srgb, var(--dss-surface-solid) 78%, var(--dss-surface-tint));
 }
+.dss-row:first-child { border-top: 0; }
 .dss-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
