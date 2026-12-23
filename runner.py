@@ -193,7 +193,7 @@ def _interpolate_args(args, payload: dict):
 
 def _eval_condition(condition: str, payload: dict) -> bool:
     """Evaluate a condition string against the payload.
-    
+
     Supported forms:
       "key"                   -> truthy check on payload[key]
       "key == value"          -> equality (string comparison)
@@ -245,21 +245,21 @@ def align_scraped_images(payload: dict):
     for k in list(payload.keys()):
         if k.startswith("image_") and k[6:].isdigit():
             img_keys.append((int(k[6:]), k))
-            
+
     if not img_keys:
         return
 
     img_keys.sort()
-    
+
     new_images = {}
     for idx, (_, old_key) in enumerate(img_keys):
         new_key = f"image_{idx}"
         new_images[new_key] = payload[old_key]
-        
+
     for _, old_key in img_keys:
         if old_key in payload:
             del payload[old_key]
-            
+
     payload.update(new_images)
 
 def _entry_failed(entry: dict) -> bool:
@@ -286,7 +286,7 @@ def _execute_steps(steps: list, payload: dict, config: dict, security_context: d
                    resume_from_idx: int = None):
     """Shared step executor used by the main plan loop and all control flow constructs."""
     prefix = "  " * (depth + 1)
-    
+
     for i, step in enumerate(steps):
         align_scraped_images(payload)
         op = step.get("op", "")
@@ -321,13 +321,13 @@ def _execute_steps(steps: list, payload: dict, config: dict, security_context: d
             as_var = op_args.get("as", "_item")
             index_var = op_args.get("index", "_index")
             body = op_args.get("steps", step.get("steps", []))
-            
+
             items = _resolve_ref(items_key, payload)
             if not isinstance(items, (list, tuple)):
                 print(f"{prefix}[FOREACH] Error: '{items_key}' is not iterable")
                 history.append({"op": "foreach", "data": {"status": "error", "error": f"'{items_key}' not iterable"}, "elapsed": 0})
                 continue
-            
+
             print(f"{prefix}[FOREACH] Iterating '{items_key}' ({len(items)} items) as '{as_var}'")
             s = time.time()
             # Child steps record into their OWN list, nested under this entry.
@@ -359,12 +359,12 @@ def _execute_steps(steps: list, payload: dict, config: dict, security_context: d
             count = op_args.get("count", 0)
             index_var = op_args.get("index", "_i")
             body = op_args.get("steps", step.get("steps", []))
-            
+
             # Resolve count from payload if it's a string reference
             if isinstance(count, str):
                 resolved = _resolve_ref(count, payload)
                 count = int(resolved) if resolved is not None else 0
-            
+
             print(f"{prefix}[REPEAT] {count} iterations, index as '{index_var}'")
             s = time.time()
             child_history = []
@@ -387,14 +387,14 @@ def _execute_steps(steps: list, payload: dict, config: dict, security_context: d
             condition = op_args.get("condition", "")
             then_steps = op_args.get("then", step.get("then", []))
             else_steps = op_args.get("else", step.get("else", []))
-            
+
             # Interpolate condition string so {{key}} refs resolve
             condition = _interpolate_value(condition, payload) if isinstance(condition, str) else condition
             result = _eval_condition(str(condition), payload)
-            
+
             branch = "then" if result else "else"
             target = then_steps if result else else_steps
-            
+
             print(f"{prefix}[IF] '{condition}' -> {result} (taking {branch})")
             s = time.time()
             child_history = []
@@ -481,7 +481,7 @@ def _execute_plan(envelope: dict, security_context: dict, resume: bool = False, 
 
     history = []
     output_path = config.get("output")
-    
+
     existing_history = []
     if resume and output_path and os.path.exists(output_path):
         try:
@@ -505,7 +505,7 @@ def _execute_plan(envelope: dict, security_context: dict, resume: bool = False, 
                 print(f"[SYSTEM] Force-resuming execution starting at step {val}: '{plan[resume_from_idx].get('op', 'marker')}'")
         except ValueError:
             pass
-        
+
         # 2. Try phase/operation name match
         if resume_from_idx is None:
             for idx, step in enumerate(plan):
@@ -774,33 +774,20 @@ def _expect(args: dict, payload: dict) -> dict:
 
 
 def execute_from_cli():
-    import argparse
-    parser = argparse.ArgumentParser(description="IAC Runner — Execute IAC plans")
-    parser.add_argument("config", help="Path to IAC plan-config JSON file")
-    parser.add_argument("-o", "--output", help="Override output path")
-    parser.add_argument("--source", default="cli", help="Source identifier")
-    parser.add_argument("--allow-eval", action="store_true", help="Enable eval operations")
-    args = parser.parse_args()
+    """The plan CLI is `iac.main`: it bootstraps the registry, then runs the plan
+    through `execute` above and exits non-zero on failure. This entry only reaches
+    it, so `python3 IAC/runner.py <plan>` and `python3 IAC/iac.py <plan>` are one
+    program. (A runner-owned CLI loaded no registry: every registered op answered
+    "Unregistered" and the run still exited 0, 2026-12-06.)
 
-    ctx = {
-        "source": args.source,
-        "allow_eval": args.allow_eval,
-        "source_trusted": args.source in ("cli", "local", "human")
-    }
-
-    if args.output:
-        import json
-        with open(args.config, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        data.setdefault("config", {})["output"] = args.output
-        result = execute(data, context=ctx)
-    else:
-        result = execute(args.config, context=ctx)
-
-    if result.get("error"):
-        print(f"\n[ERROR] {result['error']}")
-        return 1
-    return 0
+    `iac.main` ends the process itself (it must, to stop a browser thread), so
+    this does not normally return.
+    """
+    try:
+        from .iac import main
+    except ImportError:
+        from iac import main
+    return main()
 
 
 if __name__ == "__main__":
