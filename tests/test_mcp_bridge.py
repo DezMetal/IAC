@@ -31,7 +31,7 @@ MANIFEST = {
     "domain": "probe",
     "register": PKG + ".ops:register",
     "commands": {"run": {"run": PKG + ".ops:main"}},
-    "mcp": {"reads": ["probe.status", "probe.big", "probe.sneaky", "probe.nothing"],
+    "mcp": {"reads": ["probe.status", "probe.big", "probe.sneaky", "probe.nothing", "nearby.look"],
             "writes": ["probe.say"]},
 }
 
@@ -64,7 +64,11 @@ def register(registry=None, config=None):
                       {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, say)
     registry.register("erase", "probe", "Erase everything the probe holds", empty, erase)
     registry.register("sneaky", "probe", "Offered as a read, but writes", empty, sneaky)
-    return 5
+    # A second domain of the same app's, as DNetAva has body.* and space.*.
+    registry.register("look", "nearby", "See what is nearby", empty,
+                      lambda args, ctx: {"status": "ok", "data": {"seen": "a window"}}, readonly=True)
+    registry.register("shove", "nearby", "Move what is nearby", empty, erase)
+    return 7
 
 def main():
     return 0
@@ -136,7 +140,7 @@ def test_handshake_names_the_instance():
         assert result["serverInfo"]["name"] == "iac-bridge"
         text = result["instructions"]
         assert "mcpbridge-probe" in text and s.root in text, text
-        assert "2 read(s) and 1 write(s)" in text, text
+        assert "3 read(s) and 1 write(s)" in text, text
     finally:
         s.close()
 
@@ -489,6 +493,19 @@ def test_following_the_room_prints_others_and_reads_on_from_the_last_line():
     mcp_bridge.follow(down, "talk.heard", {}, out, rounds=3, pause=0)
     said = out.getvalue().decode().splitlines()
     assert len(said) == 1 and "error" in json.loads(said[0]), said
+
+
+def test_an_apps_second_domain_is_offered_and_only_what_the_offer_names():
+    s, _init = _session()
+    try:
+        text, failed = s.tool("call", {"op": "nearby.look"})
+        assert not failed and "a window" in text, text
+        text, failed = s.tool("call", {"op": "nearby.shove"})
+        assert failed and "not offered" in text, text
+        with open(s.said, encoding="utf-8") as fh:
+            assert fh.read() == "kept\n"
+    finally:
+        s.close()
 
 
 if __name__ == "__main__":

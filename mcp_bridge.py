@@ -408,7 +408,11 @@ class Bridge:
         error = failed.get(manifest.name, "") if failed else ""
         if not error and manifest.name not in (landed or {}):
             error = "it declares no domain to register"
-        return cls(registry, manifest.name, manifest.title, manifest.root, manifest.domain,
+        # No domain filter: this registry is the bridge's own and holds only what
+        # this app registered, and an app may own more than one domain (DNetAva:
+        # body.* and space.*). Filtered to the manifest's one, space.look was
+        # offered and refused (2026-12-24). The offer still has to name each.
+        return cls(registry, manifest.name, manifest.title, manifest.root, "",
                    offer["reads"], offer["writes"], load_error=error,
                    about=manifest.data.get("summary") or "")
 
