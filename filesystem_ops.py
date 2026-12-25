@@ -4,8 +4,25 @@
 # Part of IAC (Integrated Agent Core), created and maintained by D-Net Lab.
 # Attribution is required on redistribution; the D-Net Lab name is not
 # licensed by Apache-2.0 (see TRADEMARKS.md).
-import os
 import json
+import os
+import re
+from decimal import Decimal
+
+_NUMBER = re.compile(r"(?<![\w.])([-\u2212]?)\s*[$\u00a3\u20ac]?\s*([-\u2212]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
+                     r"(?!\d)(?!\.\d)(?![\d.,]*[-,/:]\d)")
+
+
+def _number(text):
+    """The first number in `text`, or None when there is none or it could be
+    read two ways (1,50, a date): said to be unread, never guessed."""
+    first = re.search(r"\d", text)
+    found = _NUMBER.search(text)
+    if not first or not found or found.end() <= first.start() or found.start(3) != first.start():
+        return None
+    amount = Decimal(found.group(3).replace(",", "") + (found.group(4) or ""))
+    return -amount if found.group(1) or found.group(2) else amount
+
 
 def register_filesystem_operations(registry):
     """Registers filesystem operations as IAC native operations."""
@@ -459,6 +476,10 @@ def register_filesystem_operations(registry):
                         return {"status": "error", "error": f"Not found: '{path}' (resolved to {target_path})"}
 
                     most = int(args.get("max_matches") or 200)
+                    # Adding up is the machine's: a model totalling a long file
+                    # by eye gave a wrong figure as fact (2026-12-25).
+                    adding = args.get("add_up") is True
+                    total, added, unread = Decimal(0), 0, []
                     matching_lines, searched = [], 0
                     for file_path in files:
                         try:
@@ -471,11 +492,27 @@ def register_filesystem_operations(registry):
                         for i, line in enumerate(text.splitlines(), 1):
                             if pattern in line:
                                 where = os.path.relpath(file_path, target_path) if len(files) > 1 or file_path != target_path else ""
-                                matching_lines.append((f"{where}:" if where and where != "." else "") + f"L{i}: {line.strip()[:300]}")
+                                found = (f"{where}:" if where and where != "." else "") + f"L{i}: {line.strip()[:300]}"
+                                if adding:
+                                    amount = _number(line.split(pattern, 1)[1])
+                                    if amount is None:
+                                        unread.append(found)
+                                    else:
+                                        total, added = total + amount, added + 1
+                                    if len(matching_lines) < 5:
+                                        matching_lines.append(found)
+                                    continue
+                                matching_lines.append(found)
                                 if len(matching_lines) >= most:
                                     break
-                        if len(matching_lines) >= most:
+                        if not adding and len(matching_lines) >= most:
                             break
+                    if adding:
+                        return {"status": "success",
+                                "data": {"total": str(total), "lines_added": added, "first_lines": matching_lines,
+                                         "lines_not_added": len(unread), "not_added": unread[:20]},
+                                "message": f"{total} is the total of {added} line(s) in {searched} file(s), all of them"
+                                           + (f"; {len(unread)} line(s) had no number that could be read" if unread else "")}
                     cut = " (stopped at %d; narrow the path or pattern)" % most if len(matching_lines) >= most else ""
                     return {"status": "success", "data": matching_lines,
                             "message": f"Found {len(matching_lines)} matches in {searched} file(s){cut}"}
@@ -528,7 +565,8 @@ def register_filesystem_operations(registry):
             "properties": {
                 "path": {"type": "string", "description": "A file, or a folder to search every file under it."},
                 "pattern": {"type": "string", "description": "The text to search for (plain text, not a regex)."},
-                "max_matches": {"type": "integer", "description": "Stop after this many matching lines (default 200)."}
+                "max_matches": {"type": "integer", "description": "Stop after this many matching lines (default 200)."},
+                "add_up": {"type": "boolean", "description": "Add up the first number after the pattern on every matching line, however many there are. Use this for any total: 'paid ' adds the amounts in 'Ana paid 12.50'."}
             },
             "required": ["path", "pattern"]
         }
@@ -539,7 +577,7 @@ def register_filesystem_operations(registry):
         ("read", "Reads a file. Returns the whole thing by default; pass offset and limit to read a large one in line-sized parts, and the result tells you the next offset."),
         ("write", "Writes content to a specified file, either inline or from a payload key."),
         ("copy", "Copies a file from one path to another, creating parent directories."),
-        ("grep", "Searches a file, or every file under a folder, for a text and returns the matching lines with their file and line number.")
+        ("grep", "Searches a file, or every file under a folder, for a text and returns the matching lines with their file and line number. With add_up, gives the exact total of the numbers on those lines.")
     ]
 
     for op_name, desc in filesystem_ops:

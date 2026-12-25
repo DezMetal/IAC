@@ -51,3 +51,14 @@ def test_grep_reads_the_staged_version():
 def test_grep_says_where_it_looked_when_nothing_is_there():
     r = _grep()({"path": os.path.join(tempfile.mkdtemp(), "missing"), "pattern": "x"}, {})
     assert r["status"] == "error" and "Not found" in r["error"]
+
+
+def test_add_up_totals_every_line_and_says_what_it_could_not_read():
+    base = tempfile.mkdtemp()
+    path = os.path.join(base, "long.txt")
+    lines = ["Entry %d: spent %d.25 on item %d" % (n, n % 17, n) for n in range(4000)]
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines + ["spent $1,200.50", "spent -3", "spent 1,50", "spent 2026-12-25", "spent nothing"]))
+    r = _grep()({"path": path, "pattern": "spent ", "add_up": True, "max_matches": 10}, {})["data"]
+    assert r["total"] == "%.2f" % (sum(n % 17 + 0.25 for n in range(4000)) + 1200.50 - 3)
+    assert r["lines_added"] == 4002 and r["lines_not_added"] == 3, r["not_added"]
