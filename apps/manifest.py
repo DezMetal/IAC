@@ -284,6 +284,7 @@ class Manifest:
             if not isinstance(spec, dict):
                 continue
             out[name] = {
+                "title": spec.get("title") or "",
                 "summary": spec.get("summary") or "",
                 "needs": [str(n) for n in (spec.get("needs") or [])],
                 "service": bool(spec.get("service")),

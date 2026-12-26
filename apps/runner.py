@@ -137,19 +137,37 @@ def _alive(pid):
         return False
 
 
+def port_key(commands, spec):
+    """The config key holding this command's port: "port", or "<command>_port"
+    for a service declared on another port than the app's first."""
+    first = next((c.get("port") for c in (commands or {}).values()
+                  if isinstance(c, dict) and c.get("service") and c.get("port")), None)
+    port = spec.get("port")
+    if not port or not first or port == first:
+        return "port"
+    name = next((n for n, c in commands.items() if c is spec or c == spec), None)
+    return "%s_port" % name if name else "port"
+
+
 def configured_port(manifest, spec):
     """The port a service will really use: this machine's config.local.json,
     then the app's config, then the manifest's declared port (the Cell App
     convention, README "Where a service listens"). The run record and its message said the
-    manifest's port even when this machine had moved it (2026-12-02)."""
+    manifest's port even when this machine had moved it (2026-12-02).
+
+    An app with a second service on its own port (Kiosk: `serve` 8765, `tools`
+    8767) keeps that one under "<command>_port". `port` is the first service's:
+    read for both, it put the staff tools at the screens' address, so stopping
+    the screens took every tool with it (2026-12-26)."""
     port = spec.get("port")
+    key = port_key(manifest.commands, spec)
     cfg = manifest.config_path
     if cfg:
         local = os.path.join(os.path.dirname(cfg), "config.local.json")
         for path in (cfg, local):
             try:
                 with open(path, "r", encoding="utf-8") as handle:
-                    value = (json.load(handle) or {}).get("port")
+                    value = (json.load(handle) or {}).get(key)
             except (OSError, ValueError, AttributeError):
                 continue
             if value:

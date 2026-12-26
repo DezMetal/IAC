@@ -161,6 +161,11 @@ overrides them:
 {"host": "0.0.0.0",   "port": 8757}   // every interface: LAN and Tailscale too
 ```
 
+An app with a second service on a port of its own keeps that one under
+`"<command>_port"` (Kiosk's `tools` command: `"tools_port": 8767`); `port` is
+always the first service's. A command's optional `"title"` is its name for a
+person, so two buttons never read the same.
+
 That is the whole convention, so any tool can read and change an app's
 network without knowing the app: write `host`/`port` into its
 `config.local.json`, restart the command. Keep loopback the default, and

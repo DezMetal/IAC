@@ -908,6 +908,17 @@ def test_configured_port():
         with open(os.path.join(d, "config.local.json"), "w", encoding="utf-8") as f:
             json.dump({"port": 8775}, f)
         ok("this machine's config.local.json over both", configured_port(m, spec) == 8775)
+        # 2026-12-26: the store's staff tools were looked for at the screens' address.
+        with open(os.path.join(d, MANIFEST_NAME), "w", encoding="utf-8") as f:
+            json.dump({"cellapp": "1.0", "name": "porty", "config": "config.json", "commands": {
+                "serve": {"run": "x:main", "service": True, "port": 8765},
+                "tools": {"run": "x:main", "service": True, "port": 8767}}}, f)
+        m = load(os.path.join(d, MANIFEST_NAME))
+        ok("a second service keeps its own port when the first is moved",
+           configured_port(m, m.commands["tools"]) == 8767 and configured_port(m, m.commands["serve"]) == 8775)
+        with open(os.path.join(d, "config.local.json"), "w", encoding="utf-8") as f:
+            json.dump({"port": 8775, "tools_port": 8777}, f)
+        ok("and moves by its own key", configured_port(m, m.commands["tools"]) == 8777)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
